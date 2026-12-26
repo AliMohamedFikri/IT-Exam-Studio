@@ -74,6 +74,7 @@ import {
 } from './utils/syncDiff';
 import {
   auth,
+  formatAuthError,
   signInWithGoogle,
   signOutUser,
   testConnection,
@@ -357,8 +358,8 @@ export default function App() {
   const handleSignIn = useCallback(async () => {
     try {
       await signInWithGoogle();
-    } catch {
-      setSyncNotice('Google Sign-In was cancelled or blocked.');
+    } catch (error) {
+      setSyncNotice(formatAuthError(error));
     }
   }, []);
 

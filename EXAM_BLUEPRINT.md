@@ -54,3 +54,10 @@ Supports **both** Named Exam Bundles and JSON Question Arrays (plus RFC-4180 CSV
 - **Opt-Out Leaderboard**: `/leaderboard/{entryId}` stores only `ownerUid`, `displayName`, `subjectName`, `examTitle`, `scorePercent`, `correctCount`, `totalQuestions`, `completedAt`, and `updatedAt` (zero emails or questions).
 - **Global Pool**: `/globalPool/{poolId}` and `/questions/{questionId}` store shared subjects/exams and question definitions (zero emails or scores).
 - **Sync Diff**: `computeSyncDiff` ignores `updatedAt` noise and classifies items into `localOnly`, `cloudOnly`, and `conflicts` for GitHub-push-style resolution.
+
+## Hosting & Subpath Bundling (GitHub Pages)
+
+- **Dynamic Base Path**: `vite.config.ts` resolves `base` from `process.env.VITE_BASE_PATH || '/'`. Local development and AI Studio preview run at `/`, while `.github/workflows/deploy-pages.yml` builds with `VITE_BASE_PATH=/IT-Exam-Studio/` for `https://alimohamedfikri.github.io/IT-Exam-Studio/`.
+- **Bundled Static Assets**: Hero spectrum imagery in `DashboardView` and `OverviewView` uses ES module imports so Vite emits hashed URLs prefixed automatically with the active `base` path.
+- **CI Safety Artifacts**: The Pages workflow runs `npm run lint`, all `node:test` suites, creates `dist/.nojekyll` (bypassing Jekyll), and copies `dist/index.html` to `dist/404.html`.
+- **Auth Domain Requirement**: `alimohamedfikri.github.io` must be added under Firebase Authentication Authorized domains; `formatAuthError()` surfaces actionable guidance if sign-in is attempted beforehand.

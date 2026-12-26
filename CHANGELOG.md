@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-26 — GitHub Pages Deployment Setup
+
+- Added **GitHub Actions Pages workflow** (`.github/workflows/deploy-pages.yml`) triggering on pushes to both `main` and `master` (plus manual dispatch) to run type checks, unit tests, subpath-safe Vite build (`VITE_BASE_PATH=/IT-Exam-Studio/`), add `.nojekyll` and `404.html` fallback, and publish to `https://alimohamedfikri.github.io/IT-Exam-Studio/`.
+- Configured dynamic `base: process.env.VITE_BASE_PATH || '/'` in `vite.config.ts` so root previews (`/`) and GitHub Pages (`/IT-Exam-Studio/`) both resolve cleanly.
+- Converted hero image references in `DashboardView` and `OverviewView` from hardcoded root-relative strings to bundled ES module imports so images never 404 on subpaths.
+- Added `formatAuthError()` in `src/lib/firebase.ts` and wired it into `App.tsx` to give clear instructions when `auth/unauthorized-domain`, popup blocks, or closed popups occur during Google Sign-In.
+- Updated `README.md`, `EXAM_BLUEPRINT.md`, and `CHANGELOG.md` with the live URL, GitHub Pages source checklist, and Firebase Authorized Domains setup steps.
+
 ## 2026-12-26 — Exam-Only Workspace, AI Copy Prompt, Per-Exam Menus & Firebase Cloud Sync
 
 - **Streamlined Exam-Only Workspace (v2)**: Completely removed study **Materials** (`Lectures`/`Sections` folders & Markdown notes) and the monolithic **Question Bank (`420`)** tab. Subject views now focus cleanly on **`Exams`** and **`Analysis`**, with silent migration stripping legacy v1 `folders`/`notes`/`folderId` fields.

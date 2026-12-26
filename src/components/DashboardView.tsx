@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowRight, BookOpen, Layers, Plus } from 'lucide-react';
 import { ActiveExamSession, ExamAttemptRecord, WorkspaceState } from '../types/exam';
+import dipHeroSpectrum from '../assets/images/dip_hero_spectrum_1798237262246.jpg';
 import {
   DIP_SUBJECT_ID,
   getAllExams,
@@ -93,7 +94,7 @@ export function DashboardView({
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 lg:col-span-5 dark:border-slate-800 dark:bg-slate-900">
           {!heroFailed ? (
             <img
-              src="/src/assets/images/dip_hero_spectrum_1798237262246.jpg"
+              src={dipHeroSpectrum}
               alt="Abstract technical illustration representing computer science and image processing exam preparation"
               referrerPolicy="no-referrer"
               onError={() => setHeroFailed(true)}

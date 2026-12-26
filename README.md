@@ -40,11 +40,22 @@ Multi-subject interactive academic exam workspace organized as a dynamic **Grade
 
 Before sharing the app broadly, review and harden `/firestore.rules` (see `/security_spec.md` and `/firebase-blueprint.json`) to verify role/quota limits match your deployment needs.
 
+## GitHub Pages Deployment
+
+**Live Site:** https://alimohamedfikri.github.io/IT-Exam-Studio/
+
+Pushing to either `main` or `master` automatically runs the **Deploy to GitHub Pages** workflow (`.github/workflows/deploy-pages.yml`), which executes type checks, unit tests, a subpath-safe production build (`VITE_BASE_PATH=/IT-Exam-Studio/`), adds `.nojekyll` and a `404.html` SPA fallback, and publishes `dist/`.
+
+One-time setup checklist:
+1. **GitHub Pages Source**: In your repository, go to **Settings → Pages → Build and deployment → Source** and select **GitHub Actions**.
+2. **Firebase Google Sign-In Domain**: In **Firebase Console** (project `gen-lang-client-0676019247`), open **Authentication → Settings → Authorized domains**, click **Add domain**, and enter `alimohamedfikri.github.io` (domain only, without `https://` or `/IT-Exam-Studio/`).
+
 ## Development & Verification
 
 ```bash
 npm run dev
 npm run build
+VITE_BASE_PATH=/IT-Exam-Studio/ npm run build
 npm run lint
 npx --yes tsx --test src/utils/*.test.ts
 ```

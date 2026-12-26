@@ -7,6 +7,7 @@ import {
   ExamDefinition,
 } from '../types/exam';
 import { CHAPTER_META } from '../data/chapters';
+import dipHeroSpectrum from '../assets/images/dip_hero_spectrum_1798237262246.jpg';
 import {
   CHAPTER_EXAMS,
   FINAL_EXAMS,
@@ -96,7 +97,7 @@ export function OverviewView({
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 lg:col-span-6 dark:border-slate-800 dark:bg-slate-900">
               {!heroFailed ? (
                 <img
-                  src="/src/assets/images/dip_hero_spectrum_1798237262246.jpg"
+                  src={dipHeroSpectrum}
                   alt="Abstract technical illustration showing a grayscale pixel matrix transitioning into concentric Fourier frequency rings and intensity histograms"
                   referrerPolicy="no-referrer"
                   onError={() => setHeroFailed(true)}
