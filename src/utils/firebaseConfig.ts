@@ -191,3 +191,20 @@ export function formatFirebaseAuthError(
   const codeSuffix = code ? ` [${code}]` : '';
   return `Google Sign-In failed on "${host}" (project: ${diagnostics.projectId} · ${diagnostics.sourceLabel})${codeSuffix}. Please try again.`;
 }
+
+export function formatFirestoreSyncError(
+  error: unknown,
+  diagnostics: FirebaseConfigDiagnostics,
+): string {
+  const msg = error instanceof Error ? error.message : String(error ?? '');
+  if (
+    msg.includes('Missing or insufficient permissions') ||
+    msg.includes('permission-denied')
+  ) {
+    return `Firestore permission denied on "${diagnostics.projectId}" (database: ${diagnostics.firestoreDatabaseId}). Copy firestore.rules into Firebase Console → ${diagnostics.projectId} → Firestore Database → Rules and click Publish.`;
+  }
+  if (msg.includes('NOT_FOUND') || msg.includes('not-found')) {
+    return `Firestore database "${diagnostics.firestoreDatabaseId}" was not found on "${diagnostics.projectId}". Verify VITE_FIREBASE_FIRESTORE_DATABASE_ID in your build secrets.`;
+  }
+  return `Cloud sync failed on "${diagnostics.projectId}" (${diagnostics.firestoreDatabaseId}). You can keep working locally and retry from Settings.`;
+}

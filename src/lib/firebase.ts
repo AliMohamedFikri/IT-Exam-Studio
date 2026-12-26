@@ -9,6 +9,7 @@ import {
 import { Firestore, doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import {
   formatFirebaseAuthError,
+  formatFirestoreSyncError,
   resolveFirebaseConfigWithDiagnostics,
 } from '../utils/firebaseConfig';
 
@@ -107,6 +108,10 @@ export async function testConnection(): Promise<boolean> {
 export function formatAuthError(error: unknown): string {
   const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
   return formatFirebaseAuthError(error, firebaseDiagnostics, host);
+}
+
+export function formatSyncError(error: unknown): string {
+  return formatFirestoreSyncError(error, firebaseDiagnostics);
 }
 
 export async function signInWithGoogle() {

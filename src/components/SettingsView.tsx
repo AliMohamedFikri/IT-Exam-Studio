@@ -30,6 +30,7 @@ import {
   FirebaseConfigDiagnostics,
   isCustomDeploymentHost,
 } from '../utils/firebaseConfig';
+import firestoreRulesText from '../../firestore.rules?raw';
 import { ConfirmModal } from './ActionDialogs';
 
 interface SettingsViewProps {
@@ -74,6 +75,7 @@ export function SettingsView({
   const [confirmResetDip, setConfirmResetDip] = useState(false);
   const [togglingPrivacy, setTogglingPrivacy] = useState(false);
   const [copiedHost, setCopiedHost] = useState(false);
+  const [copiedRules, setCopiedRules] = useState(false);
 
   const shareEnabled = profile?.shareScoresOnLeaderboard ?? true;
   const currentHost =
@@ -86,6 +88,19 @@ export function SettingsView({
         await navigator.clipboard.writeText(currentHost);
         setCopiedHost(true);
         window.setTimeout(() => setCopiedHost(false), 1500);
+      }
+    } catch {
+      // Clipboard API unavailable in restricted frames
+    }
+  };
+
+  const handleCopyRules = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(firestoreRulesText);
+        setCopiedRules(true);
+        setStatusMessage('Copied firestore.rules to clipboard. Paste it into Firebase Console → Firestore Database → Rules and click Publish.');
+        window.setTimeout(() => setCopiedRules(false), 1500);
       }
     } catch {
       // Clipboard API unavailable in restricted frames
@@ -271,23 +286,42 @@ export function SettingsView({
                 Target project identifiers · {diagnostics.isConfigured ? 'Environment Secrets Active' : 'Awaiting Build Secrets'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => void handleCopyHostname()}
-              className="inline-flex w-fit shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
-            >
-              {copiedHost ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                  Copied Domain
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                  Copy Domain
-                </>
-              )}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyHostname()}
+                className="inline-flex w-fit shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                {copiedHost ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                    Copied Domain
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    Copy Domain
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopyRules()}
+                className="inline-flex w-fit shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                {copiedRules ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                    Copied Rules
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    Copy Firestore Rules
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 text-xs sm:grid-cols-2">
@@ -341,7 +375,7 @@ export function SettingsView({
             <div className="flex items-start gap-2 pt-1 text-xs leading-relaxed text-emerald-800 dark:text-emerald-300">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
               <p>
-                Active build is connected via environment secrets to <span className="font-mono">{diagnostics.projectId}</span>. Ensure <span className="font-mono">{currentHost}</span> is listed under Firebase Console → Authentication → Settings → Authorized domains.
+                Active build is connected via environment secrets to <span className="font-mono">{diagnostics.projectId}</span>. Ensure <span className="font-mono">{currentHost}</span> is listed under Authentication → Settings → Authorized domains, and <span className="font-mono">firestore.rules</span> is published to database <span className="font-mono">{diagnostics.firestoreDatabaseId}</span>.
               </p>
             </div>
           )}

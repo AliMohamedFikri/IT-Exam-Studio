@@ -57,6 +57,14 @@ function isoNow(): string {
   return new Date().toISOString().slice(0, 24);
 }
 
+function validIso(value: unknown, fallback: string): string {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed.length >= 10) return trimmed.slice(0, 40);
+  }
+  return fallback;
+}
+
 async function commitInChunks(
   ops: Array<{ kind: 'set'; ref: ReturnType<typeof doc>; data: Record<string, unknown> } | { kind: 'delete'; ref: ReturnType<typeof doc> }>,
 ) {
@@ -139,20 +147,44 @@ export interface CloudWorkspaceSnapshot {
   history: ExamAttemptRecord[];
 }
 
+async function guardedFirestoreOp<T>(
+  operationType: OperationType,
+  path: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    handleFirestoreError(error, operationType, path);
+  }
+}
+
 export async function pullCloudWorkspace(uid: string): Promise<CloudWorkspaceSnapshot> {
   const basePath = `users/${uid}`;
-  try {
-    const [profileSnap, gradesSnap, semSnap, subSnap, examSnap, qSnap, histSnap] = await Promise.all([
-      getDoc(doc(requireDb(), 'users', uid)),
-      getDocs(query(collection(requireDb(), 'users', uid, 'grades'), limit(50))),
-      getDocs(query(collection(requireDb(), 'users', uid, 'semesters'), limit(100))),
-      getDocs(query(collection(requireDb(), 'users', uid, 'subjects'), limit(200))),
-      getDocs(query(collection(requireDb(), 'users', uid, 'exams'), limit(300))),
-      getDocs(query(collection(requireDb(), 'users', uid, 'questions'), limit(1500))),
-      getDocs(query(collection(requireDb(), 'users', uid, 'history'), limit(100))),
-    ]);
+  const database = requireDb();
+  const [profileSnap, gradesSnap, semSnap, subSnap, examSnap, qSnap, histSnap] = await Promise.all([
+    guardedFirestoreOp(OperationType.GET, basePath, () => getDoc(doc(database, 'users', uid))),
+    guardedFirestoreOp(OperationType.LIST, `${basePath}/grades`, () =>
+      getDocs(query(collection(database, 'users', uid, 'grades'), limit(50))),
+    ),
+    guardedFirestoreOp(OperationType.LIST, `${basePath}/semesters`, () =>
+      getDocs(query(collection(database, 'users', uid, 'semesters'), limit(100))),
+    ),
+    guardedFirestoreOp(OperationType.LIST, `${basePath}/subjects`, () =>
+      getDocs(query(collection(database, 'users', uid, 'subjects'), limit(200))),
+    ),
+    guardedFirestoreOp(OperationType.LIST, `${basePath}/exams`, () =>
+      getDocs(query(collection(database, 'users', uid, 'exams'), limit(300))),
+    ),
+    guardedFirestoreOp(OperationType.LIST, `${basePath}/questions`, () =>
+      getDocs(query(collection(database, 'users', uid, 'questions'), limit(1500))),
+    ),
+    guardedFirestoreOp(OperationType.LIST, `${basePath}/history`, () =>
+      getDocs(query(collection(database, 'users', uid, 'history'), limit(100))),
+    ),
+  ]);
 
-    const pData = profileSnap.exists() ? profileSnap.data() : null;
+  const pData = profileSnap.exists() ? profileSnap.data() : null;
     const profile: UserProfile | null = pData
       ? {
           uid: String(pData.uid),
@@ -281,30 +313,27 @@ export async function pullCloudWorkspace(uid: string): Promise<CloudWorkspaceSna
       customExams.length > 0 ||
       history.length > 0;
 
-    return {
-      exists: hasCloudData,
-      profile,
-      workspace: {
-        schemaVersion: 2,
-        grades,
-        semesters,
-        subjects,
-        customQuestions,
-        questionOverrides,
-        deletedBuiltInQuestionIds: Array.isArray(pData?.deletedBuiltInQuestionIds)
-          ? pData.deletedBuiltInQuestionIds.map(String)
-          : [],
-        customExams,
-        examOverrides,
-        deletedBuiltInExamIds: Array.isArray(pData?.deletedBuiltInExamIds)
-          ? pData.deletedBuiltInExamIds.map(String)
-          : [],
-      },
-      history,
-    };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, basePath);
-  }
+  return {
+    exists: hasCloudData,
+    profile,
+    workspace: {
+      schemaVersion: 2,
+      grades,
+      semesters,
+      subjects,
+      customQuestions,
+      questionOverrides,
+      deletedBuiltInQuestionIds: Array.isArray(pData?.deletedBuiltInQuestionIds)
+        ? pData.deletedBuiltInQuestionIds.map(String)
+        : [],
+      customExams,
+      examOverrides,
+      deletedBuiltInExamIds: Array.isArray(pData?.deletedBuiltInExamIds)
+        ? pData.deletedBuiltInExamIds.map(String)
+        : [],
+    },
+    history,
+  };
 }
 
 export async function pushCloudWorkspace(
@@ -348,8 +377,8 @@ export async function pushCloudWorkspace(
           id,
           ownerUid: uid,
           name: g.name.trim().slice(0, 120) || 'Grade',
-          order: g.order,
-          updatedAt: (g.updatedAt ?? now).slice(0, 40),
+          order: Math.max(0, Math.min(500, Math.round(g.order || 0))),
+          updatedAt: validIso(g.updatedAt, now),
         }),
       });
     }
@@ -366,8 +395,8 @@ export async function pushCloudWorkspace(
           ownerUid: uid,
           gradeId: safeId(s.gradeId, 'grade'),
           name: s.name.trim().slice(0, 120) || 'Semester',
-          order: s.order,
-          updatedAt: (s.updatedAt ?? now).slice(0, 40),
+          order: Math.max(0, Math.min(500, Math.round(s.order || 0))),
+          updatedAt: validIso(s.updatedAt, now),
         }),
       });
     }
@@ -386,10 +415,10 @@ export async function pushCloudWorkspace(
           name: s.name.trim().slice(0, 160) || 'Subject',
           code: s.code ? s.code.slice(0, 40) : '',
           description: s.description ? s.description.slice(0, 1000) : '',
-          order: s.order,
+          order: Math.max(0, Math.min(500, Math.round(s.order || 0))),
           isBuiltInDip: Boolean(s.isBuiltInDip),
-          createdAt: (s.createdAt ?? now).slice(0, 40),
-          updatedAt: (s.updatedAt ?? now).slice(0, 40),
+          createdAt: validIso(s.createdAt, now),
+          updatedAt: validIso(s.updatedAt, now),
         }),
       });
     }
@@ -413,7 +442,7 @@ export async function pushCloudWorkspace(
           chapter: ex.chapter,
           finalIndex: ex.finalIndex,
           isBuiltIn: Boolean(ex.isBuiltIn),
-          updatedAt: (ex.updatedAt ?? now).slice(0, 40),
+          updatedAt: validIso(ex.updatedAt, now),
         }),
       });
     }
@@ -430,17 +459,17 @@ export async function pushCloudWorkspace(
           ownerUid: uid,
           subjectId: q.subjectId ? safeId(q.subjectId, 'subject') : undefined,
           chapter: q.chapter,
-          topic: (q.topic || 'General').slice(0, 160),
+          topic: (q.topic || 'General').trim().slice(0, 160) || 'General',
           format: q.format,
           category: q.category,
           mindStyle: q.mindStyle,
-          stem: (q.stem || 'Question').slice(0, 2000),
+          stem: (q.stem || 'Question').trim().slice(0, 2000) || 'Question',
           options: q.options.slice(0, 4),
           correctIndex: Math.max(0, Math.min(3, q.correctIndex)),
           explanation: (q.explanation || '').slice(0, 2500),
           examTip: q.examTip ? q.examTip.slice(0, 500) : undefined,
           isOverride: isBuiltInQuestionId(q.id) ? true : undefined,
-          updatedAt: (q.updatedAt ?? now).slice(0, 40),
+          updatedAt: validIso(q.updatedAt, now),
         }),
       });
     }
@@ -459,13 +488,13 @@ export async function pushCloudWorkspace(
           examId: (h.examId || 'exam').slice(0, 128),
           subjectId: h.subjectId ? safeId(h.subjectId, 'subject') : undefined,
           subjectName: h.subjectName ? h.subjectName.slice(0, 160) : undefined,
-          examTitle: (h.examTitle || 'Exam').slice(0, 200),
+          examTitle: (h.examTitle || 'Exam').trim().slice(0, 200) || 'Exam',
           examKind: h.examKind,
           chapter: h.chapter,
           finalIndex: h.finalIndex,
           mode: h.mode,
           mindFilter: h.mindFilter,
-          completedAt: (h.completedAt || now).slice(0, 40),
+          completedAt: validIso(h.completedAt, now),
           durationSeconds: Math.max(0, Math.min(86400, Math.round(h.durationSeconds || 0))),
           questionIds: h.questionIds.slice(0, 300),
           answers: h.answers,
@@ -775,11 +804,11 @@ export async function publishToGlobalPool(
   const metaDoc: GlobalPoolItem = {
     id: poolId,
     authorUid: uid,
-    authorName: (authorName || 'Student').trim().slice(0, 120),
+    authorName: (authorName || 'Student').trim().slice(0, 120) || 'Student',
     kind: input.kind,
-    title: input.title.trim().slice(0, 200),
+    title: input.title.trim().slice(0, 200) || 'Shared Exam',
     description: input.description.trim().slice(0, 600),
-    subjectName: input.subjectName.trim().slice(0, 160),
+    subjectName: input.subjectName.trim().slice(0, 160) || 'Subject',
     gradeTag: input.gradeTag.trim().slice(0, 60),
     examCount: examsSummary.length,
     questionCount: questionList.length,

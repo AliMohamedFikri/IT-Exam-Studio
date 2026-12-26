@@ -60,7 +60,8 @@ One-time setup checklist:
    - `VITE_FIREBASE_MEASUREMENT_ID` (optional)
 
    The Pages workflow (`build` job with `environment: github-pages`) reads both Repository secrets and `github-pages` Environment secrets, and logs boolean availability in CI. Remember to enable **Google Sign-In**, deploy `firestore.rules`, and authorize `alimohamedfikri.github.io` inside `it-exam-studio`. Until those secrets are added to GitHub, the live site runs cleanly in **Local Guest Mode** without falling back to `gen-lang-client-0676019247`.
-4. **Verify Active Connection in Settings**: Open **Settings → Connection Diagnostics** in the live app to confirm the target **Project ID** (`it-exam-studio`), **Auth Domain**, **Firestore Database ID**, **Config Source** (`GitHub / Env Secrets` vs `Awaiting Secrets`), and current hostname.
+4. **Publish Firestore Security Rules (`it-exam-studio`)**: In **Settings → Connection Diagnostics**, click **Copy Firestore Rules** (or copy `/firestore.rules` from this repository). Then open **Firebase Console → `it-exam-studio` → Firestore Database**, select database **`ai-studio-dipexamstudio-deda7884-f862-42f5-bd43-24c4e1129e90`**, open the **Rules** tab, paste, and click **Publish**. Without publishing those rules, Google Sign-In succeeds but Firestore reads/writes return `Missing or insufficient permissions`.
+5. **Verify Active Connection in Settings**: Open **Settings → Connection Diagnostics** in the live app to confirm the target **Project ID** (`it-exam-studio`), **Auth Domain**, **Firestore Database ID**, **Config Source** (`GitHub / Env Secrets` vs `Awaiting Secrets`), and current hostname.
 
 ## Development & Verification
 

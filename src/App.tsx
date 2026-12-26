@@ -76,6 +76,7 @@ import {
   auth,
   firebaseDiagnostics,
   formatAuthError,
+  formatSyncError,
   signInWithGoogle,
   signOutUser,
   testConnection,
@@ -251,10 +252,10 @@ export default function App() {
             setSyncNotice((prev) => (prev?.message === msg ? null : prev));
           }, 3000);
         }
-      } catch {
+      } catch (error) {
         setSyncNotice({
           tone: 'error',
-          message: 'Cloud sync check failed. You can keep working locally and retry from Settings.',
+          message: formatSyncError(error),
           showDiagnosticsLink: true,
         });
       } finally {
@@ -451,10 +452,10 @@ export default function App() {
         window.setTimeout(() => {
           setSyncNotice((prev) => (prev?.message === msg ? null : prev));
         }, 3000);
-      } catch {
+      } catch (error) {
         setSyncNotice({
           tone: 'error',
-          message: 'Could not finish syncing right now. Please try again.',
+          message: formatSyncError(error),
           showDiagnosticsLink: true,
         });
       } finally {

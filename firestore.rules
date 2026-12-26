@@ -419,7 +419,7 @@ service cloud.firestore {
 
     // ---------- Public Opt-Out Leaderboard (Zero PII) ----------
     match /leaderboard/{entryId} {
-      allow list: if resource.data.attemptsCount >= 1;
+      allow list: if resource.data.attemptsCount >= 1 || (isVerified() && resource.data.ownerUid == request.auth.uid);
       allow get: if isValidId(entryId);
       allow create: if isValidId(entryId) && isVerified() && isValidLeaderboardEntry(incoming()) && incoming().id == entryId;
       allow update: if isValidId(entryId) && isVerified() && isValidLeaderboardEntry(incoming())

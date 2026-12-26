@@ -5,6 +5,7 @@ import {
   DEFAULT_TARGET_DATABASE_ID,
   DEFAULT_TARGET_PROJECT_ID,
   formatFirebaseAuthError,
+  formatFirestoreSyncError,
   isCustomDeploymentHost,
   resolveFirebaseConfig,
   resolveFirebaseConfigWithDiagnostics,
@@ -128,4 +129,21 @@ test('formatFirebaseAuthError explains missing secrets when unconfigured and dom
   assert.match(domainMsg, /alimohamedfikri\.github\.io/);
   assert.match(domainMsg, /it-exam-studio/);
   assert.match(domainMsg, /it-exam-studio\.firebaseapp\.com/);
+});
+
+test('formatFirestoreSyncError diagnoses missing Firestore rules on target database', () => {
+  const diag = resolveFirebaseConfigWithDiagnostics({
+    VITE_FIREBASE_API_KEY: 'key',
+    VITE_FIREBASE_PROJECT_ID: 'it-exam-studio',
+    VITE_FIREBASE_APP_ID: 'app-id',
+    VITE_FIREBASE_FIRESTORE_DATABASE_ID: DEFAULT_TARGET_DATABASE_ID,
+  }).diagnostics;
+
+  const permMsg = formatFirestoreSyncError(
+    new Error(JSON.stringify({ error: 'Missing or insufficient permissions.', operationType: 'list', path: 'users/123' })),
+    diag,
+  );
+  assert.match(permMsg, /firestore\.rules/);
+  assert.match(permMsg, /it-exam-studio/);
+  assert.match(permMsg, /ai-studio-dipexamstudio-deda7884-f862-42f5-bd43-24c4e1129e90/);
 });

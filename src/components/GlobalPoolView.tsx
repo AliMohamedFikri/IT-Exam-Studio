@@ -15,7 +15,7 @@ import {
   fetchGlobalPoolQuestions,
   publishToGlobalPool,
 } from '../lib/cloudService';
-import { firebaseDiagnostics, isFirebaseConfigured } from '../lib/firebase';
+import { firebaseDiagnostics, formatSyncError, isFirebaseConfigured } from '../lib/firebase';
 import {
   getExamQuestions,
   getSemestersByGrade,
@@ -67,8 +67,8 @@ export function GlobalPoolView({
     try {
       const data = await fetchGlobalPoolItems();
       setItems(data);
-    } catch {
-      setError('Could not load the Global Pool right now. Check your connection and try again.');
+    } catch (err) {
+      setError(formatSyncError(err));
     } finally {
       setLoading(false);
     }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { RefreshCw, Settings, Trophy } from 'lucide-react';
 import { LeaderboardEntry } from '../types/exam';
 import { fetchLeaderboardEntries } from '../lib/cloudService';
-import { firebaseDiagnostics, isFirebaseConfigured } from '../lib/firebase';
+import { firebaseDiagnostics, formatSyncError, isFirebaseConfigured } from '../lib/firebase';
 
 interface LeaderboardViewProps {
   currentUid?: string;
@@ -33,8 +33,8 @@ export function LeaderboardView({
     try {
       const data = await fetchLeaderboardEntries();
       setEntries(data);
-    } catch {
-      setError('Could not load leaderboard scores right now. Check your connection and try again.');
+    } catch (err) {
+      setError(formatSyncError(err));
     } finally {
       setLoading(false);
     }
