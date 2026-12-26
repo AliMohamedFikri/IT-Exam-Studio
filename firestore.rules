@@ -1,0 +1,478 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Shared Security Primitives ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStringInRange(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isOptionalNumber(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isBoundedStringList(arr, maxSize) {
+      return arr is list && arr.size() <= maxSize && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 160));
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+
+    function isValidProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'shareScoresOnLeaderboard', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'photoURL',
+          'shareScoresOnLeaderboard',
+          'deletedBuiltInExamIds',
+          'deletedBuiltInQuestionIds',
+          'lastSyncedAt',
+          'updatedAt'
+        ])
+        && data.uid == uid
+        && isValidId(data.uid)
+        && isStringInRange(data.displayName, 1, 120)
+        && isOptionalString(data, 'photoURL', 500)
+        && data.shareScoresOnLeaderboard is bool
+        && (!('deletedBuiltInExamIds' in data) || isBoundedStringList(data.deletedBuiltInExamIds, 50))
+        && (!('deletedBuiltInQuestionIds' in data) || isBoundedStringList(data.deletedBuiltInQuestionIds, 500))
+        && isOptionalString(data, 'lastSyncedAt', 40)
+        && isStringInRange(data.updatedAt, 10, 40);
+    }
+
+    function isValidGrade(data, uid) {
+      return data.keys().hasAll(['id', 'ownerUid', 'name', 'order', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'name', 'order', 'updatedAt'])
+        && isValidId(data.id)
+        && data.ownerUid == uid
+        && isStringInRange(data.name, 1, 120)
+        && data.order is number && data.order >= 0 && data.order <= 500
+        && isStringInRange(data.updatedAt, 10, 40);
+    }
+
+    function isValidSemester(data, uid) {
+      return data.keys().hasAll(['id', 'ownerUid', 'gradeId', 'name', 'order', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'gradeId', 'name', 'order', 'updatedAt'])
+        && isValidId(data.id)
+        && data.ownerUid == uid
+        && isValidId(data.gradeId)
+        && isStringInRange(data.name, 1, 120)
+        && data.order is number && data.order >= 0 && data.order <= 500
+        && isStringInRange(data.updatedAt, 10, 40);
+    }
+
+    function isValidSubject(data, uid) {
+      return data.keys().hasAll(['id', 'ownerUid', 'semesterId', 'name', 'order', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'semesterId',
+          'name',
+          'code',
+          'description',
+          'order',
+          'isBuiltInDip',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.ownerUid == uid
+        && isValidId(data.semesterId)
+        && isStringInRange(data.name, 1, 160)
+        && isOptionalString(data, 'code', 40)
+        && isOptionalString(data, 'description', 1000)
+        && data.order is number && data.order >= 0 && data.order <= 500
+        && isOptionalBool(data, 'isBuiltInDip')
+        && isOptionalString(data, 'createdAt', 40)
+        && isStringInRange(data.updatedAt, 10, 40);
+    }
+
+    function isValidExam(data, uid) {
+      return data.keys().hasAll(['id', 'ownerUid', 'subjectId', 'kind', 'title', 'recommendedMinutes', 'questionIds', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'subjectId',
+          'kind',
+          'title',
+          'subtitle',
+          'recommendedMinutes',
+          'questionIds',
+          'chapter',
+          'finalIndex',
+          'isBuiltIn',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.ownerUid == uid
+        && isValidId(data.subjectId)
+        && data.kind in ['chapter', 'final', 'custom', 'missed-review']
+        && isStringInRange(data.title, 1, 200)
+        && isOptionalString(data, 'subtitle', 400)
+        && data.recommendedMinutes is number && data.recommendedMinutes >= 1 && data.recommendedMinutes <= 600
+        && isBoundedStringList(data.questionIds, 300)
+        && isOptionalNumber(data, 'chapter', 1, 50)
+        && isOptionalNumber(data, 'finalIndex', 1, 10)
+        && isOptionalBool(data, 'isBuiltIn')
+        && isStringInRange(data.updatedAt, 10, 40);
+    }
+
+    function isValidQuestion(data, uid) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'topic',
+          'format',
+          'category',
+          'mindStyle',
+          'stem',
+          'options',
+          'correctIndex',
+          'explanation',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'subjectId',
+          'chapter',
+          'topic',
+          'format',
+          'category',
+          'mindStyle',
+          'stem',
+          'options',
+          'correctIndex',
+          'explanation',
+          'examTip',
+          'isOverride',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.ownerUid == uid
+        && isOptionalString(data, 'subjectId', 128)
+        && isOptionalNumber(data, 'chapter', 1, 50)
+        && isStringInRange(data.topic, 1, 160)
+        && data.format in ['mcq', 'tf']
+        && data.category in ['knowledge', 'misunderstanding', 'conceptual', 'problem-solving']
+        && data.mindStyle in ['doctor', 'non-doctor']
+        && isStringInRange(data.stem, 1, 2000)
+        && data.options is list && data.options.size() >= 2 && data.options.size() <= 4 && data.options[0] is string
+        && data.correctIndex is number && data.correctIndex >= 0 && data.correctIndex <= 3
+        && isStringInRange(data.explanation, 0, 2500)
+        && isOptionalString(data, 'examTip', 500)
+        && isOptionalBool(data, 'isOverride')
+        && isStringInRange(data.updatedAt, 10, 40);
+    }
+
+    function isValidAttempt(data, uid) {
+      return data.keys().hasAll(['id', 'ownerUid', 'examId', 'examTitle', 'completedAt', 'summary'])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'examId',
+          'subjectId',
+          'subjectName',
+          'examTitle',
+          'examKind',
+          'chapter',
+          'finalIndex',
+          'mode',
+          'mindFilter',
+          'completedAt',
+          'durationSeconds',
+          'questionIds',
+          'answers',
+          'flaggedIds',
+          'summary'
+        ])
+        && isValidId(data.id)
+        && data.ownerUid == uid
+        && isStringInRange(data.examId, 1, 128)
+        && isOptionalString(data, 'subjectId', 128)
+        && isOptionalString(data, 'subjectName', 160)
+        && isStringInRange(data.examTitle, 1, 200)
+        && (!('examKind' in data) || data.examKind in ['chapter', 'final', 'custom', 'missed-review'])
+        && isOptionalNumber(data, 'chapter', 1, 50)
+        && isOptionalNumber(data, 'finalIndex', 1, 10)
+        && (!('mode' in data) || data.mode in ['practice', 'exam'])
+        && (!('mindFilter' in data) || data.mindFilter in ['all', 'doctor', 'non-doctor'])
+        && isStringInRange(data.completedAt, 10, 40)
+        && isOptionalNumber(data, 'durationSeconds', 0, 86400)
+        && (!('questionIds' in data) || isBoundedStringList(data.questionIds, 300))
+        && (!('answers' in data) || data.answers is map)
+        && (!('flaggedIds' in data) || isBoundedStringList(data.flaggedIds, 300))
+        && data.summary is map;
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll([
+          'id',
+          'ownerUid',
+          'displayName',
+          'subjectName',
+          'examTitle',
+          'bestScorePercent',
+          'latestScorePercent',
+          'attemptsCount',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'displayName',
+          'photoURL',
+          'subjectName',
+          'examTitle',
+          'bestScorePercent',
+          'latestScorePercent',
+          'correctCount',
+          'totalCount',
+          'attemptsCount',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.ownerUid == request.auth.uid
+        && isStringInRange(data.displayName, 1, 120)
+        && isOptionalString(data, 'photoURL', 500)
+        && isStringInRange(data.subjectName, 1, 160)
+        && isStringInRange(data.examTitle, 1, 200)
+        && data.bestScorePercent is number && data.bestScorePercent >= 0 && data.bestScorePercent <= 100
+        && data.latestScorePercent is number && data.latestScorePercent >= 0 && data.latestScorePercent <= 100
+        && isOptionalNumber(data, 'correctCount', 0, 1000)
+        && isOptionalNumber(data, 'totalCount', 0, 1000)
+        && data.attemptsCount is number && data.attemptsCount >= 1 && data.attemptsCount <= 10000
+        && isStringInRange(data.updatedAt, 10, 40);
+    }
+
+    function isValidGlobalPoolItem(data) {
+      return data.keys().hasAll([
+          'id',
+          'authorUid',
+          'authorName',
+          'kind',
+          'title',
+          'subjectName',
+          'examCount',
+          'questionCount',
+          'mcqCount',
+          'tfCount',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'authorUid',
+          'authorName',
+          'kind',
+          'title',
+          'description',
+          'subjectName',
+          'gradeTag',
+          'examCount',
+          'questionCount',
+          'mcqCount',
+          'tfCount',
+          'examsSummary',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.authorUid == request.auth.uid
+        && isStringInRange(data.authorName, 1, 120)
+        && data.kind in ['exam', 'subject']
+        && isStringInRange(data.title, 1, 200)
+        && isOptionalString(data, 'description', 600)
+        && isStringInRange(data.subjectName, 1, 160)
+        && isOptionalString(data, 'gradeTag', 60)
+        && data.examCount is number && data.examCount >= 1 && data.examCount <= 50
+        && data.questionCount is number && data.questionCount >= 1 && data.questionCount <= 1500
+        && data.mcqCount is number && data.mcqCount >= 0 && data.mcqCount <= 1500
+        && data.tfCount is number && data.tfCount >= 0 && data.tfCount <= 1500
+        && (!('examsSummary' in data) || (data.examsSummary is list && data.examsSummary.size() <= 30))
+        && isOptionalString(data, 'createdAt', 40)
+        && isStringInRange(data.updatedAt, 10, 40);
+    }
+
+    function isPoolAuthor(poolId) {
+      return isVerified()
+        && exists(/databases/$(database)/documents/globalPool/$(poolId))
+        && get(/databases/$(database)/documents/globalPool/$(poolId)).data.authorUid == request.auth.uid;
+    }
+
+    // ---------- Strictly Private User Workspace ----------
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow create: if isValidId(uid) && isVerified() && isOwner(uid) && isValidProfile(incoming(), uid);
+      allow update: if isValidId(uid) && isVerified() && isOwner(uid) && isValidProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'photoURL',
+          'shareScoresOnLeaderboard',
+          'deletedBuiltInExamIds',
+          'deletedBuiltInQuestionIds',
+          'lastSyncedAt',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(uid) && isVerified() && isOwner(uid);
+
+      match /grades/{gradeId} {
+        allow list: if isOwner(uid);
+        allow get: if isValidId(gradeId) && isOwner(uid);
+        allow create: if isValidId(gradeId) && isVerified() && isOwner(uid) && isValidGrade(incoming(), uid) && incoming().id == gradeId;
+        allow update: if isValidId(gradeId) && isVerified() && isOwner(uid) && isValidGrade(incoming(), uid)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'order', 'updatedAt']);
+        allow delete: if isValidId(gradeId) && isVerified() && isOwner(uid);
+      }
+
+      match /semesters/{semesterId} {
+        allow list: if isOwner(uid);
+        allow get: if isValidId(semesterId) && isOwner(uid);
+        allow create: if isValidId(semesterId) && isVerified() && isOwner(uid) && isValidSemester(incoming(), uid) && incoming().id == semesterId;
+        allow update: if isValidId(semesterId) && isVerified() && isOwner(uid) && isValidSemester(incoming(), uid)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['gradeId', 'name', 'order', 'updatedAt']);
+        allow delete: if isValidId(semesterId) && isVerified() && isOwner(uid);
+      }
+
+      match /subjects/{subjectId} {
+        allow list: if isOwner(uid);
+        allow get: if isValidId(subjectId) && isOwner(uid);
+        allow create: if isValidId(subjectId) && isVerified() && isOwner(uid) && isValidSubject(incoming(), uid) && incoming().id == subjectId;
+        allow update: if isValidId(subjectId) && isVerified() && isOwner(uid) && isValidSubject(incoming(), uid)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['semesterId', 'name', 'code', 'description', 'order', 'isBuiltInDip', 'createdAt', 'updatedAt']);
+        allow delete: if isValidId(subjectId) && isVerified() && isOwner(uid);
+      }
+
+      match /exams/{examId} {
+        allow list: if isOwner(uid);
+        allow get: if isValidId(examId) && isOwner(uid);
+        allow create: if isValidId(examId) && isVerified() && isOwner(uid) && isValidExam(incoming(), uid) && incoming().id == examId;
+        allow update: if isValidId(examId) && isVerified() && isOwner(uid) && isValidExam(incoming(), uid)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['subjectId', 'kind', 'title', 'subtitle', 'recommendedMinutes', 'questionIds', 'chapter', 'finalIndex', 'isBuiltIn', 'updatedAt']);
+        allow delete: if isValidId(examId) && isVerified() && isOwner(uid);
+      }
+
+      match /questions/{questionId} {
+        allow list: if isOwner(uid);
+        allow get: if isValidId(questionId) && isOwner(uid);
+        allow create: if isValidId(questionId) && isVerified() && isOwner(uid) && isValidQuestion(incoming(), uid) && incoming().id == questionId;
+        allow update: if isValidId(questionId) && isVerified() && isOwner(uid) && isValidQuestion(incoming(), uid)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['subjectId', 'chapter', 'topic', 'format', 'category', 'mindStyle', 'stem', 'options', 'correctIndex', 'explanation', 'examTip', 'isOverride', 'updatedAt']);
+        allow delete: if isValidId(questionId) && isVerified() && isOwner(uid);
+      }
+
+      match /history/{attemptId} {
+        allow list: if isOwner(uid);
+        allow get: if isValidId(attemptId) && isOwner(uid);
+        allow create: if isValidId(attemptId) && isVerified() && isOwner(uid) && isValidAttempt(incoming(), uid) && incoming().id == attemptId;
+        allow update: if false; // Attempt history records are immutable snapshots
+        allow delete: if isValidId(attemptId) && isVerified() && isOwner(uid);
+      }
+    }
+
+    // ---------- Public Opt-Out Leaderboard (Zero PII) ----------
+    match /leaderboard/{entryId} {
+      allow list: if resource.data.attemptsCount >= 1;
+      allow get: if isValidId(entryId);
+      allow create: if isValidId(entryId) && isVerified() && isValidLeaderboardEntry(incoming()) && incoming().id == entryId;
+      allow update: if isValidId(entryId) && isVerified() && isValidLeaderboardEntry(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'photoURL',
+          'subjectName',
+          'examTitle',
+          'bestScorePercent',
+          'latestScorePercent',
+          'correctCount',
+          'totalCount',
+          'attemptsCount',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(entryId) && isVerified() && existing().ownerUid == request.auth.uid;
+    }
+
+    // ---------- Community Global Pool (Zero PII / Zero Scores) ----------
+    match /globalPool/{poolId} {
+      allow list: if resource.data.questionCount >= 1;
+      allow get: if isValidId(poolId);
+      allow create: if isValidId(poolId) && isVerified() && isValidGlobalPoolItem(incoming()) && incoming().id == poolId;
+      allow update: if isValidId(poolId) && isVerified() && isValidGlobalPoolItem(incoming())
+        && incoming().id == existing().id
+        && incoming().authorUid == existing().authorUid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'authorName',
+          'title',
+          'description',
+          'subjectName',
+          'gradeTag',
+          'examCount',
+          'questionCount',
+          'mcqCount',
+          'tfCount',
+          'examsSummary',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(poolId) && isVerified() && existing().authorUid == request.auth.uid;
+
+      match /questions/{questionId} {
+        allow list: if exists(/databases/$(database)/documents/globalPool/$(poolId));
+        allow get: if isValidId(poolId) && isValidId(questionId);
+        allow create: if isValidId(poolId) && isValidId(questionId) && isPoolAuthor(poolId) && isValidQuestion(incoming(), request.auth.uid) && incoming().id == questionId;
+        allow update: if isValidId(poolId) && isValidId(questionId) && isPoolAuthor(poolId) && isValidQuestion(incoming(), request.auth.uid)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['subjectId', 'chapter', 'topic', 'format', 'category', 'mindStyle', 'stem', 'options', 'correctIndex', 'explanation', 'examTip', 'isOverride', 'updatedAt']);
+        allow delete: if isValidId(poolId) && isValidId(questionId) && isPoolAuthor(poolId);
+      }
+    }
+  }
+}

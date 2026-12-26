@@ -1,0 +1,327 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DIP_SUBJECT_ID,
+  GRADE_4_ID,
+  GRADE_4_SEM_1_ID,
+  addGrade,
+  addSemester,
+  addSubject,
+  applyBackup,
+  cloneGlobalPoolToWorkspace,
+  countSubjectDeleteImpact,
+  createBackupEnvelope,
+  createInitialWorkspace,
+  deleteExam,
+  deleteGrade,
+  getAllQuestionsMap,
+  getExamQuestions,
+  getSemestersByGrade,
+  getSubjectExams,
+  getSubjectPath,
+  getSubjectQuestions,
+  importExamBundle,
+  migrateLegacyHistory,
+  moveSubject,
+  parseAndValidateBackup,
+  removeQuestionFromExam,
+  resetDipSeed,
+  upsertExam,
+  upsertExamWithQuestions,
+  upsertQuestion,
+} from './workspaceStore';
+import { evaluateExam } from './examEngine';
+
+test('initial workspace seeds 4 grades x 2 semesters with DIP at 4th Grade Semester 1 (exam-only v2)', () => {
+  const ws = createInitialWorkspace('2026-12-26T00:00:00.000Z');
+  assert.equal(ws.schemaVersion, 2);
+  assert.equal(ws.grades.length, 4);
+  assert.equal(ws.semesters.length, 8);
+  for (const g of ws.grades) {
+    assert.equal(getSemestersByGrade(ws, g.id).length, 2);
+  }
+
+  const dipPath = getSubjectPath(ws, DIP_SUBJECT_ID);
+  assert.equal(dipPath.grade?.id, GRADE_4_ID);
+  assert.equal(dipPath.grade?.name, '4th Grade');
+  assert.equal(dipPath.semester?.id, GRADE_4_SEM_1_ID);
+  assert.equal(dipPath.semester?.name, 'Semester 1');
+  assert.equal(dipPath.subject?.isBuiltInDip, true);
+
+  assert.equal(getSubjectQuestions(ws, DIP_SUBJECT_ID).length, 420);
+  assert.equal(getSubjectExams(ws, DIP_SUBJECT_ID).length, 10);
+  assert.equal('folders' in ws, false);
+  assert.equal('notes' in ws, false);
+});
+
+test('moving a subject relocates its semester path and impact counts report exams & questions', () => {
+  let ws = createInitialWorkspace();
+  const sub = addSubject(ws, { semesterId: 'sem-1-1', name: 'Databases', code: 'IS 102' });
+  ws = sub.ws;
+  const dbId = sub.subject.id;
+
+  const imported = importExamBundle(ws, {
+    subjectId: dbId,
+    title: 'DB Midterm',
+    subtitle: 'ER Diagrams & Normalization',
+    recommendedMinutes: 30,
+    questions: [
+      {
+        id: 'db-q1',
+        subjectId: dbId,
+        topic: 'Normalization',
+        format: 'mcq',
+        category: 'conceptual',
+        mindStyle: 'doctor',
+        stem: 'Which normal form eliminates transitive dependencies?',
+        options: ['1NF', '2NF', '3NF', 'BCNF'],
+        correctIndex: 2,
+        explanation: '3NF removes transitive dependencies of non-prime attributes on candidate keys.',
+      },
+    ],
+  });
+  ws = imported.ws;
+
+  const impact = countSubjectDeleteImpact(ws, dbId);
+  assert.equal(impact.examCount, 1);
+  assert.equal(impact.questionCount, 1);
+
+  ws = moveSubject(ws, dbId, 'sem-3-2');
+  assert.equal(getSubjectPath(ws, dbId).grade?.name, '3rd Grade');
+  assert.equal(getSubjectPath(ws, dbId).semester?.name, 'Semester 2');
+});
+
+test('built-in DIP exam edits use examOverrides reversibly and resetDipSeed restores everything', () => {
+  let ws = createInitialWorkspace();
+  const dipExams = getSubjectExams(ws, DIP_SUBJECT_ID);
+  const ch2 = dipExams.find((e) => e.id === 'chapter-2')!;
+  assert.equal(getExamQuestions(ws, ch2).length, 60);
+
+  // Edit built-in DIP exam title + first question
+  const firstQ = getExamQuestions(ws, ch2)[0];
+  ws = upsertExamWithQuestions(
+    ws,
+    { ...ch2, title: 'Chapter 2 (Edited)' },
+    [{ ...firstQ, stem: 'Updated Chapter 2 question stem for verification?' }],
+  );
+
+  const afterEdit = getSubjectExams(ws, DIP_SUBJECT_ID).find((e) => e.id === 'chapter-2')!;
+  assert.equal(afterEdit.title, 'Chapter 2 (Edited)');
+  assert.equal(getExamQuestions(ws, afterEdit)[0].stem, 'Updated Chapter 2 question stem for verification?');
+
+  // Delete built-in DIP exam reversibly
+  ws = deleteExam(ws, 'chapter-2');
+  assert.equal(getSubjectExams(ws, DIP_SUBJECT_ID).length, 9);
+
+  // Reset restores all 10 exams and 420 questions cleanly
+  ws = resetDipSeed(ws);
+  const restored = getSubjectExams(ws, DIP_SUBJECT_ID);
+  assert.equal(restored.length, 10);
+  assert.equal(getSubjectQuestions(ws, DIP_SUBJECT_ID).length, 420);
+  assert.equal(restored.find((e) => e.id === 'chapter-2')?.title, ch2.title);
+});
+
+test('importExamBundle, deleteExam orphan cleanup, and removeQuestionFromExam preserve shared questions', () => {
+  let ws = createInitialWorkspace();
+  const sub = addSubject(ws, { semesterId: 'sem-2-2', name: 'Operating Systems', code: 'CS 302' });
+  ws = sub.ws;
+
+  // Create two questions shared across two custom exams
+  ws = upsertQuestion(ws, {
+    id: 'os-q1',
+    subjectId: sub.subject.id,
+    topic: 'Deadlocks',
+    format: 'mcq',
+    category: 'conceptual',
+    mindStyle: 'doctor',
+    stem: 'Which Coffman condition is broken by imposing a global ordering on resource locks?',
+    options: ['Mutual exclusion', 'Hold and wait', 'No preemption', 'Circular wait'],
+    correctIndex: 3,
+    explanation: 'A strict lock ordering prevents cycles in the resource allocation graph.',
+  });
+  ws = upsertQuestion(ws, {
+    id: 'os-q2',
+    subjectId: sub.subject.id,
+    topic: 'Scheduling',
+    format: 'tf',
+    category: 'misunderstanding',
+    mindStyle: 'non-doctor',
+    stem: 'Round-robin scheduling minimizes average waiting time compared to SJF.',
+    options: ['True', 'False'],
+    correctIndex: 1,
+    explanation: 'SJF is optimal for minimum average waiting time among non-preemptive policies.',
+  });
+
+  ws = upsertExam(ws, {
+    id: 'os-midterm',
+    subjectId: sub.subject.id,
+    kind: 'custom',
+    title: 'OS Midterm Check',
+    subtitle: 'Deadlocks and Scheduling',
+    recommendedMinutes: 15,
+    questionIds: ['os-q1', 'os-q2'],
+  });
+  ws = upsertExam(ws, {
+    id: 'os-quiz',
+    subjectId: sub.subject.id,
+    kind: 'custom',
+    title: 'OS Quick Quiz',
+    subtitle: 'Shared deadlock question',
+    recommendedMinutes: 10,
+    questionIds: ['os-q1'],
+  });
+
+  // Evaluate exam through examEngine
+  const res = evaluateExam(['os-q1', 'os-q2'], { 'os-q1': 3, 'os-q2': 0 }, getAllQuestionsMap(ws));
+  assert.equal(res.scorePercent, 50);
+
+  // Removing shared os-q1 from os-midterm must NOT remove os-q1 from os-quiz
+  ws = removeQuestionFromExam(ws, 'os-midterm', 'os-q1');
+  assert.deepEqual(ws.customExams.find((e) => e.id === 'os-midterm')?.questionIds, ['os-q2']);
+  assert.deepEqual(ws.customExams.find((e) => e.id === 'os-quiz')?.questionIds, ['os-q1']);
+  assert.ok(ws.customQuestions.some((q) => q.id === 'os-q1'));
+
+  // Deleting os-midterm garbage-collects unreferenced os-q2 while keeping os-q1
+  ws = deleteExam(ws, 'os-midterm');
+  assert.equal(ws.customQuestions.some((q) => q.id === 'os-q2'), false);
+  assert.equal(ws.customQuestions.some((q) => q.id === 'os-q1'), true);
+});
+
+test('cloneGlobalPoolToWorkspace creates independent editable copies with fresh IDs', () => {
+  const ws = createInitialWorkspace();
+  const result = cloneGlobalPoolToWorkspace(
+    ws,
+    {
+      id: 'pool-net-1',
+      authorUid: 'user-a',
+      authorName: 'Alex',
+      kind: 'subject',
+      title: 'Computer Networks',
+      subjectName: 'Computer Networks',
+      gradeTag: '3rd Grade',
+      description: 'Shared practice set',
+      examCount: 1,
+      questionCount: 1,
+      mcqCount: 1,
+      tfCount: 0,
+      examsSummary: [
+        {
+          title: 'Midterm 1',
+          subtitle: 'OSI & TCP/IP',
+          recommendedMinutes: 20,
+          questionIds: ['orig-q1'],
+        },
+      ],
+      createdAt: '2026-12-26T00:00:00.000Z',
+      updatedAt: '2026-12-26T00:00:00.000Z',
+    },
+    [
+      {
+        id: 'orig-q1',
+        subjectId: 'orig-sub',
+        topic: 'Transport Layer',
+        format: 'mcq',
+        category: 'knowledge',
+        mindStyle: 'doctor',
+        stem: 'Which protocol provides reliable, ordered byte-stream delivery?',
+        options: ['UDP', 'TCP', 'IP', 'ICMP'],
+        correctIndex: 1,
+        explanation: 'TCP uses sequence numbers, ACKs, and retransmission.',
+      },
+    ],
+    {
+      semesterId: 'sem-3-1',
+      newSubjectName: 'Networks (Copied)',
+    },
+  );
+
+  assert.equal(result.createdExamsCount, 1);
+  const copiedSub = result.ws.subjects.find((s) => s.id === result.subjectId);
+  assert.equal(copiedSub?.name, 'Networks (Copied)');
+  assert.equal(copiedSub?.semesterId, 'sem-3-1');
+
+  const copiedExam = getSubjectExams(result.ws, result.subjectId)[0];
+  assert.equal(copiedExam.title, 'Midterm 1');
+  assert.notEqual(copiedExam.questionIds[0], 'orig-q1');
+  assert.equal(getExamQuestions(result.ws, copiedExam)[0].stem.includes('reliable, ordered'), true);
+});
+
+test('backup import silently strips legacy v1 folders/notes/folderId and validates merge/replace', () => {
+  let ws = createInitialWorkspace();
+  const customGrade = addGrade(ws, 'Masters Year 1');
+  ws = customGrade.ws;
+  const customSem = addSemester(ws, customGrade.grade.id, 'Fall');
+  ws = customSem.ws;
+  const aiSub = addSubject(ws, { semesterId: customSem.semester.id, name: 'AI Systems', code: 'AI 501' });
+  ws = aiSub.ws;
+
+  const envelope = createBackupEnvelope(
+    ws,
+    migrateLegacyHistory([
+      {
+        id: 'att-legacy-1',
+        examId: 'chapter-2',
+        examTitle: 'Chapter 2',
+        examKind: 'chapter',
+        mode: 'practice',
+        mindFilter: 'all',
+        completedAt: '2026-12-20T10:00:00.000Z',
+        durationSeconds: 120,
+        questionIds: ['ch2-02'],
+        answers: {},
+        flaggedIds: [],
+        summary: evaluateExam(['ch2-02'], {}),
+      },
+    ]),
+  );
+
+  // Inject legacy v1 fields to verify backward-compatible migration
+  const legacyPayload = {
+    ...envelope,
+    schemaVersion: 1,
+    workspace: {
+      ...envelope.workspace,
+      folders: [{ id: 'f1', subjectId: DIP_SUBJECT_ID, parentFolderId: null, name: 'Lectures', order: 0 }],
+      notes: [{ id: 'n1', subjectId: DIP_SUBJECT_ID, folderId: 'f1', title: 'Old Note', contentMarkdown: '' }],
+      customQuestions: [
+        {
+          id: 'legacy-q1',
+          subjectId: aiSub.subject.id,
+          folderId: 'f1',
+          topic: 'Search',
+          format: 'tf',
+          category: 'knowledge',
+          mindStyle: 'non-doctor',
+          stem: 'A* search is optimal with an admissible heuristic.',
+          options: ['True', 'False'],
+          correctIndex: 0,
+          explanation: 'Admissibility guarantees optimality in tree search.',
+        },
+      ],
+    },
+  };
+
+  assert.equal(parseAndValidateBackup('{bad json').ok, false);
+  assert.equal(parseAndValidateBackup('{}').ok, false);
+
+  const parsed = parseAndValidateBackup(JSON.stringify(legacyPayload));
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.envelope?.schemaVersion, 2);
+  assert.equal('folders' in (parsed.envelope!.workspace as unknown as Record<string, unknown>), false);
+  assert.equal('notes' in (parsed.envelope!.workspace as unknown as Record<string, unknown>), false);
+  assert.equal(
+    'folderId' in (parsed.envelope!.workspace.customQuestions[0] as unknown as Record<string, unknown>),
+    false,
+  );
+
+  const fresh = createInitialWorkspace();
+  const merged = applyBackup(fresh, [], parsed.envelope!, 'merge');
+  assert.ok(merged.workspace.subjects.some((s) => s.name === 'AI Systems'));
+  assert.equal(merged.history.length, 1);
+
+  const replaced = applyBackup(fresh, [], parsed.envelope!, 'replace');
+  assert.equal(replaced.workspace.grades.length, 5);
+
+  const afterDelGrade = deleteGrade(replaced.workspace, customGrade.grade.id);
+  assert.equal(afterDelGrade.subjects.some((s) => s.name === 'AI Systems'), false);
+});

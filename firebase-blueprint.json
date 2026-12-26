@@ -1,0 +1,241 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private user account profile and sync/privacy settings stored under /users/{uid}.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "shareScoresOnLeaderboard": {
+          "type": "boolean"
+        },
+        "deletedBuiltInExamIds": {
+          "type": "array",
+          "description": "Bounded list of deleted built-in DIP exam IDs (max 50)."
+        },
+        "deletedBuiltInQuestionIds": {
+          "type": "array",
+          "description": "Bounded list of deleted built-in DIP question IDs (max 500)."
+        },
+        "lastSyncedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "shareScoresOnLeaderboard", "updatedAt"]
+    },
+    "Grade": {
+      "title": "Grade",
+      "description": "Academic year or grade node in a user's private workspace.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "name", "order", "updatedAt"]
+    },
+    "Semester": {
+      "title": "Semester",
+      "description": "Academic semester node inside a Grade.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "gradeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "gradeId", "name", "order", "updatedAt"]
+    },
+    "Subject": {
+      "title": "Subject",
+      "description": "Course/subject inside a Semester.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "semesterId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "code": { "type": "string", "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "order": { "type": "number" },
+        "isBuiltInDip": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "semesterId", "name", "order", "updatedAt"]
+    },
+    "ExamDefinition": {
+      "title": "Exam Definition",
+      "description": "Custom exam or override for a built-in DIP exam.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "subjectId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["chapter", "final", "custom", "missed-review"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "subtitle": { "type": "string", "maxLength": 400 },
+        "recommendedMinutes": { "type": "number" },
+        "questionIds": { "type": "array", "description": "Ordered question IDs (max 300)." },
+        "chapter": { "type": "number" },
+        "finalIndex": { "type": "number" },
+        "isBuiltIn": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "subjectId", "kind", "title", "recommendedMinutes", "questionIds", "updatedAt"]
+    },
+    "Question": {
+      "title": "Question",
+      "description": "Individual exam question belonging to a user or global pool item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "subjectId": { "type": "string", "maxLength": 128 },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "format": { "type": "string", "enum": ["mcq", "tf"] },
+        "category": { "type": "string", "enum": ["knowledge", "misunderstanding", "conceptual", "problem-solving"] },
+        "mindStyle": { "type": "string", "enum": ["doctor", "non-doctor"] },
+        "stem": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "options": { "type": "array", "description": "4 options for MCQ or 2 options for T/F." },
+        "correctIndex": { "type": "number" },
+        "explanation": { "type": "string", "maxLength": 2500 },
+        "examTip": { "type": "string", "maxLength": 500 },
+        "isOverride": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "topic", "format", "category", "mindStyle", "stem", "options", "correctIndex", "explanation", "updatedAt"]
+    },
+    "ExamAttemptRecord": {
+      "title": "Exam Attempt Record",
+      "description": "Private completed exam attempt record stored under /users/{uid}/history.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "examId": { "type": "string", "maxLength": 128 },
+        "subjectId": { "type": "string", "maxLength": 128 },
+        "subjectName": { "type": "string", "maxLength": 160 },
+        "examTitle": { "type": "string", "maxLength": 200 },
+        "examKind": { "type": "string", "enum": ["chapter", "final", "custom", "missed-review"] },
+        "mode": { "type": "string", "enum": ["practice", "exam"] },
+        "mindFilter": { "type": "string", "enum": ["all", "doctor", "non-doctor"] },
+        "completedAt": { "type": "string", "format": "date-time" },
+        "durationSeconds": { "type": "number" },
+        "questionIds": { "type": "array" },
+        "answers": { "type": "object" },
+        "flaggedIds": { "type": "array" },
+        "summary": { "type": "object" }
+      },
+      "required": ["id", "ownerUid", "examId", "examTitle", "completedAt", "summary"]
+    },
+    "LeaderboardEntry": {
+      "title": "Leaderboard Entry",
+      "description": "Non-PII public score summary per user, subject, and exam (opt-out via user settings).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "subjectName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "examTitle": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "bestScorePercent": { "type": "number" },
+        "latestScorePercent": { "type": "number" },
+        "correctCount": { "type": "number" },
+        "totalCount": { "type": "number" },
+        "attemptsCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "displayName", "subjectName", "examTitle", "bestScorePercent", "latestScorePercent", "attemptsCount", "updatedAt"]
+    },
+    "GlobalPoolItem": {
+      "title": "Global Pool Item",
+      "description": "Community-shared subject or exam metadata (questions stored in subcollection; zero emails or scores).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "kind": { "type": "string", "enum": ["exam", "subject"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 600 },
+        "subjectName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "gradeTag": { "type": "string", "maxLength": 60 },
+        "examCount": { "type": "number" },
+        "questionCount": { "type": "number" },
+        "mcqCount": { "type": "number" },
+        "tfCount": { "type": "number" },
+        "examsSummary": { "type": "array", "description": "Compact summary of included exams (max 30)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "authorUid", "authorName", "kind", "title", "subjectName", "examCount", "questionCount", "mcqCount", "tfCount", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Strictly owner-only user profile and privacy preferences."
+    },
+    "/users/{uid}/grades/{gradeId}": {
+      "schema": { "$ref": "#/entities/Grade" },
+      "description": "Private academic grade records belonging to the user."
+    },
+    "/users/{uid}/semesters/{semesterId}": {
+      "schema": { "$ref": "#/entities/Semester" },
+      "description": "Private semester records belonging to the user."
+    },
+    "/users/{uid}/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/Subject" },
+      "description": "Private subject records belonging to the user."
+    },
+    "/users/{uid}/exams/{examId}": {
+      "schema": { "$ref": "#/entities/ExamDefinition" },
+      "description": "Private custom exams and built-in DIP exam overrides."
+    },
+    "/users/{uid}/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/Question" },
+      "description": "Private custom questions and built-in DIP question overrides."
+    },
+    "/users/{uid}/history/{attemptId}": {
+      "schema": { "$ref": "#/entities/ExamAttemptRecord" },
+      "description": "Private completed exam attempt records."
+    },
+    "/leaderboard/{entryId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public opt-out score leaderboard containing zero emails or private exam data."
+    },
+    "/globalPool/{poolId}": {
+      "schema": { "$ref": "#/entities/GlobalPoolItem" },
+      "description": "Community-shared subject and exam metadata catalog."
+    },
+    "/globalPool/{poolId}/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/Question" },
+      "description": "Question payload subcollection for a Global Pool entry."
+    }
+  }
+}

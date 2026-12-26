@@ -1,11 +1,52 @@
-<div align="center">
+# IT Exam Studio
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Multi-subject interactive academic exam workspace organized as a dynamic **Grade → Semester → Subject → Exams** tree, pre-loaded with **Digital Image Processing (`DIP 401`)** at **4th Grade → Semester 1**.
 
-  <h1>Built with AI Studio</h2>
+## What Is Included
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+### Streamlined Exam-Only Workspace
+- **4 Grades × 2 Semesters Pre-Seeded**: `1st Grade` through `4th Grade`, each with `Semester 1` and `Semester 2`.
+- **Fully Editable & Movable**: Add, rename, reorder, move, or delete Grades, Semesters, and Subjects directly from the collapsible sidebar tree and mobile slide-over drawer.
+- **Per-Subject Tabs**: Every subject focuses strictly on **`Exams`** and **`Analysis`** (Study Materials and the monolithic Question Bank tab were removed so questions are managed directly inside each exam).
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+### Per-Exam Action Menus & Dedicated Exam Editor
+- Every exam card (custom and built-in DIP) includes a `⋮` menu with:
+  - **Edit Exam**: Opens the dedicated Exam Editor for exam metadata (`title`, `subtitle`, `recommendedMinutes`) and *that exam's* questions (reorder, add/edit/remove questions, add existing subject questions, AI Copy Prompt, Smart Paste, and JSON/CSV export).
+  - **Share to Pool** (when signed in): Publish an exam (no scores or emails) to the community Global Pool.
+  - **Delete Exam**: In-app confirmation modal with automatic cleanup of orphaned custom questions. Built-in DIP edits and deletions use reversible overrides restorable via **Reset DIP Seed**.
 
-</div>
+### AI Copy Prompt Builder & Smart Paste Importer (Client-Side Only)
+- **Zero AI API Calls**: Generates ready-to-paste prompts strictly inside the browser for both **Named Exam Bundles** and **JSON Question Arrays**.
+- **Quick Builder**: Set total question count, **MCQ / T/F split** (default `85% / 15%`), **Doctor-Mind / Non-Doctor balance** (default `50% / 50%`), cognitive balance, optional exam title/time limit, and topic focus.
+- **Smart Paste Auto-Cleaning**: Automatically strips BOM markers, outer Markdown code fences (```` ```json ````, ```` ```csv ````, ```` ``` ````), and wrapper prose strictly outside JSON brackets, displays cleaning notices, detects Bundle/Array/CSV format, and previews valid & invalid rows before saving.
+- Accessible from the **Exams** toolbar, inside **Exam Editor**, and in the **Import Exam** modal.
+
+### Optional Google Sign-In, Cloud Firestore Sync, Leaderboard & Global Pool
+- **Guest Mode & Google Sign-In**: Works offline immediately via `localStorage` or signs in with Google (`signInWithPopup`) to sync private data under `/users/{uid}/...`.
+- **GitHub-Push-Style Sync & Conflict Review**: Diffs `Local Only`, `Cloud Only`, and `Conflicts` with per-item `Use Local` / `Use Cloud` decisions and bulk `Push All Local` / `Pull All Cloud` actions.
+- **Privacy-First Opt-Out Leaderboard (`/leaderboard`)**: Displays display names, subject names, and exam scores only (never emails or private questions). Includes a **Share my scores on Leaderboard** toggle in **Settings** that immediately deletes public entries when turned off.
+- **Global Pool (`/globalPool`)**: Browse, search, preview sample questions, copy shared subjects/exams as independent editable copies into your chosen Grade/Semester/Subject, and unpublish/delete your own shared items.
+
+### Built-In DIP Exam Bank (4th Grade → Semester 1)
+- **7 Separate Chapter Exams** (Chapters `2, 3, 4, 5, 6, 8, 10`, 60 unique questions each = **420 total unique questions**): `51` MCQ (`85.0%`), `9` T/F (`15.0%`), `30` Doctor-Mind (`50.0%`), `30` Non-Doctor (`50.0%`), `15` per cognitive category.
+- **3 Disjoint 90-Question Final DIP Module Exams** (**270 non-overlapping slots**): `77` MCQ (`85.6%`) / `13` T/F (`14.4%`), `45` Doctor-Mind (`50.0%`) / `45` Non-Doctor (`50.0%`), balanced 12–13 questions/chapter/final.
+- Includes inline SVG scientific diagrams, Practice & Timed Exam modes, 90-question palette navigator, keyboard shortcuts, results diagnostics, Retake Missed flow, and Doctor-Mind vs Non-Doctor analysis.
+
+### Backup & Recovery
+- Export/import a versioned v2 `.json` snapshot of the entire workspace + attempt history with schema validation and **Merge** vs **Replace** modes (silently migrates v1 backups by stripping legacy `folders`/`notes`/`folderId` fields).
+- Safe **Reset DIP Seed** restores all 420 DIP questions and 10 default exams without touching custom subjects or exams.
+
+## Security Note
+
+Before sharing the app broadly, review and harden `/firestore.rules` (see `/security_spec.md` and `/firebase-blueprint.json`) to verify role/quota limits match your deployment needs.
+
+## Development & Verification
+
+```bash
+npm run dev
+npm run build
+npm run lint
+npx --yes tsx --test src/utils/*.test.ts
+```
+
+See [EXAM_BLUEPRINT.md](./EXAM_BLUEPRINT.md) for the DIP distribution matrix, v2 schema, and import format, and [CHANGELOG.md](./CHANGELOG.md) for revision history.

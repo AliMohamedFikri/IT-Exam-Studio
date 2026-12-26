@@ -1,0 +1,56 @@
+# DIP Exam Blueprint & IT Exam Studio Architecture
+
+> **Transparency note:** No professor-specific past exam PDF was attached when generating the built-in DIP bank. The **Doctor-Mind** profile models standard university Digital Image Processing exam conventions (Gonzalez & Woods: Chapters 2, 3, 4, 5, 6, 8, and 10), paired 50/50 with **Non-Doctor** first-principles and diagnostic questions.
+
+## Built-In Question Bank Matrix (Verified by Unit Tests)
+
+| Exam | Total | MCQ (4-choice) | T/F | Doctor-Mind | Non-Doctor | Format Split |
+| :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+| Chapter 2: Digital Image Fundamentals | 60 | 51 | 9 | 30 | 30 | 85.0% / 15.0% |
+| Chapter 3: Intensity Transformations & Spatial Filtering | 60 | 51 | 9 | 30 | 30 | 85.0% / 15.0% |
+| Chapter 4: Filtering in the Frequency Domain | 60 | 51 | 9 | 30 | 30 | 85.0% / 15.0% |
+| Chapter 5: Image Restoration & Reconstruction | 60 | 51 | 9 | 30 | 30 | 85.0% / 15.0% |
+| Chapter 6: Color Image Processing | 60 | 51 | 9 | 30 | 30 | 85.0% / 15.0% |
+| Chapter 8: Image Compression | 60 | 51 | 9 | 30 | 30 | 85.0% / 15.0% |
+| Chapter 10: Image Segmentation | 60 | 51 | 9 | 30 | 30 | 85.0% / 15.0% |
+| **Bank Total (Unique Questions)** | **420** | **357** | **63** | **210** | **210** | **85.0% / 15.0%** |
+| Final DIP Module Exam 1 | 90 | 77 | 13 | 45 | 45 | 85.6% / 14.4% |
+| Final DIP Module Exam 2 | 90 | 77 | 13 | 45 | 45 | 85.6% / 14.4% |
+| Final DIP Module Exam 3 | 90 | 77 | 13 | 45 | 45 | 85.6% / 14.4% |
+
+All 3 Final DIP Module Exams are **completely disjoint** (zero repeated questions across Finals 1, 2, and 3).
+
+## Cognitive Category Balance (Every Chapter)
+
+- **Knowledge**: 15 questions (105 total)
+- **Misunderstanding & Traps**: 15 questions (105 total)
+- **Conceptual**: 15 questions (105 total)
+- **Problem Solving**: 15 questions (105 total)
+
+## Doctor-Mind (50%) vs Non-Doctor (50%)
+
+- **Doctor-Mind Style**: Exact definitions, standard masks/coefficients, formula substitutions with clean numbers, `EXCEPT`/`FALSE` stems, and classic term-swap traps (bits vs bytes, correlation vs convolution, contraharmonic sign of `Q`, padding dimensions, `HSI` intensity equalization, `Otsu` variance objective).
+- **Non-Doctor Style**: Intuition and failure-mode diagnosis, inverse reasoning, asymptotic/parameter limits (`n → ∞`, `D0 → 0`, `γ < 1`), real-world artifacts (Moiré, ringing, blocking, hue wraparound), and cross-domain connections (spatial ↔ frequency ↔ compression).
+
+## Workspace State v2 (Exam-Only Multi-Subject Model)
+
+- **Default Placement**: Built-in Digital Image Processing (`DIP 401`) is pre-seeded at **4th Grade → Semester 1** inside the 4-grade × 2-semester academic tree.
+- **Normalized Schema (`schemaVersion: 2`)**: `grades`, `semesters`, `subjects`, `customQuestions`, `questionOverrides`, `deletedBuiltInQuestionIds`, `customExams`, `examOverrides`, and `deletedBuiltInExamIds`. Legacy v1 `folders`, `notes`, and `folderId` fields are silently stripped during load and backup import.
+- **Built-In Preservation**: The 420 bundled DIP questions and inline SVG diagrams remain immutable seeds layered with `questionOverrides` and `examOverrides`; **Reset DIP Seed** restores DIP cleanly without touching custom subjects or exams.
+- **Per-Exam Ownership & Orphan Cleanup**: Deleting a custom exam garbage-collects custom questions no longer referenced by any remaining exam, while detaching a question from one exam leaves shared references intact.
+
+## AI Copy Prompt & Smart Paste Schemas
+
+Supports **both** Named Exam Bundles and JSON Question Arrays (plus RFC-4180 CSV):
+
+- **Named Exam Bundle**: `{ title, subtitle?, recommendedMinutes?, questions: QuestionInput[] }`
+- **JSON Question Array**: `QuestionInput[]`
+- **Question Fields**: `topic`, `format` (`mcq` | `tf`), `category` (`knowledge` | `misunderstanding` | `conceptual` | `problem-solving`), `mindStyle` (`doctor` | `non-doctor`), `stem`, `options` (4 distinct strings for `mcq`, `["True", "False"]` for `tf`), `correctIndex` (`0`–`3` or `A`–`D`), `explanation`, and optional `examTip`.
+- **Smart Paste Cleaner (`cleanAiPastedInput`)**: Strips leading BOM, outer Markdown code fences, and conversational prose strictly outside the outermost JSON brackets without altering characters inside valid JSON strings.
+
+## Cloud Firestore Collections & Privacy
+
+- **Private User Data**: `/users/{uid}` and subcollections `grades`, `semesters`, `subjects`, `exams`, `questions`, `history` (owner-only read/write; `email_verified == true` required for writes).
+- **Opt-Out Leaderboard**: `/leaderboard/{entryId}` stores only `ownerUid`, `displayName`, `subjectName`, `examTitle`, `scorePercent`, `correctCount`, `totalQuestions`, `completedAt`, and `updatedAt` (zero emails or questions).
+- **Global Pool**: `/globalPool/{poolId}` and `/questions/{questionId}` store shared subjects/exams and question definitions (zero emails or scores).
+- **Sync Diff**: `computeSyncDiff` ignores `updatedAt` noise and classifies items into `localOnly`, `cloudOnly`, and `conflicts` for GitHub-push-style resolution.

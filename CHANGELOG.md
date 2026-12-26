@@ -1,0 +1,24 @@
+# Changelog
+
+## 2026-12-26 — Exam-Only Workspace, AI Copy Prompt, Per-Exam Menus & Firebase Cloud Sync
+
+- **Streamlined Exam-Only Workspace (v2)**: Completely removed study **Materials** (`Lectures`/`Sections` folders & Markdown notes) and the monolithic **Question Bank (`420`)** tab. Subject views now focus cleanly on **`Exams`** and **`Analysis`**, with silent migration stripping legacy v1 `folders`/`notes`/`folderId` fields.
+- **Per-Exam Action Menus & Dedicated Exam Editor**: Every exam card (custom and built-in DIP) gained a `⋮` menu (**Edit Exam**, **Share to Pool** when signed in, and **Delete Exam** with confirmation modal). Built-in DIP edits use reversible `examOverrides`/`questionOverrides`, and deleting custom exams garbage-collects orphaned custom questions while preserving shared references.
+- **Client-Side AI Copy Prompt & Smart Paste Importer**: Added a zero-API **AI Copy Prompt** builder supporting **Named Exam Bundles** and **JSON Question Arrays** with live integer MCQ/T/F (`85/15`) and Doctor/Non-Doctor (`50/50`) splits, plus **Smart Paste** auto-cleaning (strips BOM, Markdown code fences, and outer prose) with row-by-row validation preview.
+- **Firebase Auth & Cloud Firestore Sync**: Added optional **Google Sign-In** (keeping Guest Mode local in `localStorage`) with strictly private `/users/{uid}/...` storage, deployed verified `firestore.rules` (0 ESLint errors), and built a **GitHub-push-style Sync & Conflict Resolution** modal (`Local Only`, `Cloud Only`, `Conflicts` with per-item and bulk controls).
+- **Opt-Out Leaderboard & Community Global Pool**: Added `/leaderboard` showing display names, subject names, and exam scores only (zero PII, immediate deletion on opt-out toggle in **Settings**) and `/globalPool` to share, preview, clone as independent editable copies, and manage published subjects/exams.
+- **Polish & Verification**: Fixed redundant T/F answer label (`Answer: True`), capitalized Smart Import format toggles (`Auto` / `JSON` / `CSV`), updated `index.html` metadata, and removed obsolete components (`MaterialsView`, `QuestionBankView`, `MarkdownPreview`, `BackupView`, `ExamBuilderModal`). Verified with **20/20 passing `node:test` unit tests**, clean `tsc --noEmit`, clean production build, and live Playwright browser checks across desktop, Dark Mode, and mobile `390×844` with zero console errors.
+
+## 2026-12-26 — Scaled to IT Exam Studio
+
+- Upgraded **DIP Exam Studio** into **IT Exam Studio**, a dynamic multi-subject academic workspace with a collapsible **Grade → Semester → Subject** sidebar tree and mobile slide-over drawer.
+- Pre-seeded **4 Grades × 2 Semesters** with **Digital Image Processing (`DIP 401`)** placed at **4th Grade → Semester 1**, preserving all 420 unique DIP questions, 7 chapter exams, 3 disjoint 90-question finals, and inline SVG diagrams.
+- Added full CRUD + Move + Reorder for Grades, Semesters, Subjects, Material Folders, and Notes.
+- Built safe zero-dependency **Markdown Note Editor & Live Preview**, **Question Bank & Manual Editor**, **Bulk JSON/CSV Import & Export**, **Custom Exam Builder**, **Backup & Restore**, and subject-filtered **Attempt History**.
+- Verified with **15/15 passing `node:test` unit tests**, clean production build, clean TypeScript check, and Playwright visual verification across desktop, mobile drawer, and dark mode.
+
+## 2026-12-25 — Initial Complete Release
+
+- Created **DIP Exam Studio** with 420 unique Digital Image Processing questions across **Chapters 2, 3, 4, 5, 6, 8, and 10** (60 per chapter: exact 51 MCQ / 9 T/F, 30 Doctor-Mind / 30 Non-Doctor, 15 each Knowledge / Misunderstanding / Conceptual / Problem Solving).
+- Built deterministic exam engine assembling **3 disjoint 90-question Final DIP Module Exams** (77 MCQ / 13 T/F, 45 Doctor-Mind / 45 Non-Doctor, balanced 12–13 questions per chapter in each final).
+- Added inline SVG scientific diagrams, interactive Practice & Timed Exam runner, 90-question palette navigator, keyboard shortcuts, multi-dimensional diagnostics results view, Retake Missed flow, Doctor-Mind vs Non-Doctor Analysis view, attempt history with `localStorage` persistence, and light/dark mode.
