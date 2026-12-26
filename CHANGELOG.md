@@ -2,6 +2,7 @@
 
 ## 2026-12-26 — GitHub Pages Deployment Setup
 
+- **Secret-driven Firebase project switching**: Added `resolveFirebaseConfig()` (`src/utils/firebaseConfig.ts` + unit tests) and wired `VITE_FIREBASE_*` variables through `.env.example`, `src/lib/firebase.ts`, and `.github/workflows/deploy-pages.yml` so GitHub Pages builds can target `it-exam-studio` directly via GitHub Actions Secrets without mixing credentials with `firebase-applet-config.json`.
 - **Fixed CI `ERESOLVE` peer conflict**: Upgraded `esbuild` devDependency in `package.json` from `^0.25.0` to `^0.28.0` to satisfy both `vite@8.4.6` (`^0.27.0 || ^0.28.0`) and `tsx` (`~0.28.0`) during clean `npm install` (verified via isolated temp-dir resolution check), and bumped `.github/workflows/deploy-pages.yml` to Node `24` for Firebase 13 engine compatibility.
 - Added **GitHub Actions Pages workflow** (`.github/workflows/deploy-pages.yml`) triggering on pushes to both `main` and `master` (plus manual dispatch) to run type checks, unit tests, subpath-safe Vite build (`VITE_BASE_PATH=/IT-Exam-Studio/`), add `.nojekyll` and `404.html` fallback, and publish to `https://alimohamedfikri.github.io/IT-Exam-Studio/`.
 - Configured dynamic `base: process.env.VITE_BASE_PATH || '/'` in `vite.config.ts` so root previews (`/`) and GitHub Pages (`/IT-Exam-Studio/`) both resolve cleanly.

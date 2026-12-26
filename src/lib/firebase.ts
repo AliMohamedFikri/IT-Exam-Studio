@@ -6,11 +6,14 @@ import {
   signOut as firebaseSignOut,
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import rawAppletConfig from '../../firebase-applet-config.json';
+import { resolveFirebaseConfig } from '../utils/firebaseConfig';
+
+const firebaseConfig = resolveFirebaseConfig(import.meta.env, rawAppletConfig);
 
 const app = initializeApp(firebaseConfig);
 
-// CRITICAL: pass explicit firestoreDatabaseId from firebase-applet-config.json
+// CRITICAL: pass explicit firestoreDatabaseId (never ignore named databases)
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();

@@ -48,7 +48,18 @@ Pushing to either `main` or `master` automatically runs the **Deploy to GitHub P
 
 One-time setup checklist:
 1. **GitHub Pages Source**: In your repository, go to **Settings → Pages → Build and deployment → Source** and select **GitHub Actions**.
-2. **Firebase Google Sign-In Domain**: In **Firebase Console** (project `gen-lang-client-0676019247`), open **Authentication → Settings → Authorized domains**, click **Add domain**, and enter `alimohamedfikri.github.io` (domain only, without `https://` or `/IT-Exam-Studio/`).
+2. **Firebase Google Sign-In Domain**: In **Firebase Console** (for your active project), open **Authentication → Settings → Authorized domains**, click **Add domain**, and enter `alimohamedfikri.github.io` (domain only, without `https://` or `/IT-Exam-Studio/`).
+3. **Optional Custom Firebase Project via GitHub Secrets (`it-exam-studio`)**: To point the deployed GitHub Pages build at your own Firebase project instead of `firebase-applet-config.json`, add these repository secrets under **Settings → Secrets and variables → Actions**:
+   - `VITE_FIREBASE_API_KEY`
+   - `VITE_FIREBASE_AUTH_DOMAIN` (e.g. `it-exam-studio.firebaseapp.com`)
+   - `VITE_FIREBASE_PROJECT_ID` (`it-exam-studio`)
+   - `VITE_FIREBASE_STORAGE_BUCKET` (e.g. `it-exam-studio.firebasestorage.app`)
+   - `VITE_FIREBASE_MESSAGING_SENDER_ID` (`545213353758`)
+   - `VITE_FIREBASE_APP_ID`
+   - `VITE_FIREBASE_FIRESTORE_DATABASE_ID` (`ai-studio-dipexamstudio-deda7884-f862-42f5-bd43-24c4e1129e90`)
+   - `VITE_FIREBASE_MEASUREMENT_ID` (optional)
+
+   If the three required secrets (`API_KEY`, `PROJECT_ID`, `APP_ID`) are all present, the build uses them cleanly without mixing values from `firebase-applet-config.json`. Remember to enable **Google Sign-In**, deploy `firestore.rules`, and authorize `alimohamedfikri.github.io` inside that project's Firebase Console.
 
 ## Development & Verification
 
