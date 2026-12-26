@@ -44,7 +44,7 @@ Before sharing the app broadly, review and harden `/firestore.rules` (see `/secu
 
 **Live Site:** https://alimohamedfikri.github.io/IT-Exam-Studio/
 
-Pushing to either `main` or `master` automatically runs the **Deploy to GitHub Pages** workflow (`.github/workflows/deploy-pages.yml`), which executes type checks, unit tests, a subpath-safe production build (`VITE_BASE_PATH=/IT-Exam-Studio/`), adds `.nojekyll` and a `404.html` SPA fallback, and publishes `dist/`.
+Pushing to either `main` or `master` automatically runs the **Deploy to GitHub Pages** workflow (`.github/workflows/deploy-pages.yml`) on Node 24, which executes type checks, unit tests, a subpath-safe production build (`VITE_BASE_PATH=/IT-Exam-Studio/`), adds `.nojekyll` and a `404.html` SPA fallback, and publishes `dist/`.
 
 One-time setup checklist:
 1. **GitHub Pages Source**: In your repository, go to **Settings → Pages → Build and deployment → Source** and select **GitHub Actions**.
