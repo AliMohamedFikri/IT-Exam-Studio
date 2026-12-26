@@ -15,6 +15,7 @@ import {
   fetchGlobalPoolQuestions,
   publishToGlobalPool,
 } from '../lib/cloudService';
+import { firebaseDiagnostics, isFirebaseConfigured } from '../lib/firebase';
 import {
   getExamQuestions,
   getSemestersByGrade,
@@ -27,6 +28,7 @@ interface GlobalPoolViewProps {
   workspace: WorkspaceState;
   currentUser: { uid: string; displayName: string } | null;
   onRequestSignIn: () => void;
+  onOpenSettings?: () => void;
   onCopyFromPool: (
     item: GlobalPoolItem,
     questions: Question[],
@@ -38,6 +40,7 @@ export function GlobalPoolView({
   workspace,
   currentUser,
   onRequestSignIn,
+  onOpenSettings,
   onCopyFromPool,
 }: GlobalPoolViewProps) {
   const [items, setItems] = useState<GlobalPoolItem[]>([]);
@@ -53,6 +56,12 @@ export function GlobalPoolView({
   const [toast, setToast] = useState<string | null>(null);
 
   const loadPool = async () => {
+    if (!isFirebaseConfigured) {
+      setItems([]);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -188,7 +197,26 @@ export function GlobalPoolView({
       )}
 
       {/* Pool Grid */}
-      {loading ? (
+      {!isFirebaseConfigured ? (
+        <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-10 text-center dark:border-slate-800 dark:bg-slate-900">
+          <Globe className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" aria-hidden="true" />
+          <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            Global Pool requires Firebase secrets
+          </p>
+          <p className="mx-auto max-w-lg text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            This build is running in Local Guest Mode targeting <span className="font-mono">{firebaseDiagnostics.projectId}</span> without build-time <span className="font-mono">VITE_FIREBASE_*</span> secrets. Add them in GitHub Actions Secrets and re-run Deploy Pages to enable community sharing.
+          </p>
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600"
+            >
+              Open Connection Diagnostics
+            </button>
+          )}
+        </div>
+      ) : loading ? (
         <p className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
           Loading Global Pool…
         </p>

@@ -1,28 +1,40 @@
 import { initializeApp } from 'firebase/app';
 import {
+  Auth,
   GoogleAuthProvider,
   getAuth,
   signInWithPopup,
   signOut as firebaseSignOut,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import rawAppletConfig from '../../firebase-applet-config.json';
+import { Firestore, doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import {
   formatFirebaseAuthError,
   resolveFirebaseConfigWithDiagnostics,
 } from '../utils/firebaseConfig';
 
-const resolvedFirebase = resolveFirebaseConfigWithDiagnostics(import.meta.env, rawAppletConfig);
+const resolvedFirebase = resolveFirebaseConfigWithDiagnostics(import.meta.env);
 const firebaseConfig = resolvedFirebase.config;
-export const firebaseDiagnostics = resolvedFirebase.diagnostics;
 
-const app = initializeApp(firebaseConfig);
+export const firebaseDiagnostics = resolvedFirebase.diagnostics;
+export const isFirebaseConfigured = Boolean(firebaseConfig);
+
+const app = firebaseConfig ? initializeApp(firebaseConfig) : null;
 
 // CRITICAL: pass explicit firestoreDatabaseId (never ignore named databases)
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
+export const db: Firestore | null =
+  app && firebaseConfig ? getFirestore(app, firebaseConfig.firestoreDatabaseId) : null;
+export const auth: Auth | null = app ? getAuth(app) : null;
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export function requireDb(): Firestore {
+  if (!db) {
+    throw new Error(
+      `Firebase is awaiting secrets for project "${firebaseDiagnostics.projectId}".`,
+    );
+  }
+  return db;
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -55,16 +67,17 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null,
 ): never {
+  const currentUser = auth?.currentUser;
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: currentUser?.uid,
+      email: currentUser?.email,
+      emailVerified: currentUser?.emailVerified,
+      isAnonymous: currentUser?.isAnonymous,
+      tenantId: currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],
@@ -77,6 +90,7 @@ export function handleFirestoreError(
 }
 
 export async function testConnection(): Promise<boolean> {
+  if (!db) return false;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
     return true;
@@ -96,10 +110,18 @@ export function formatAuthError(error: unknown): string {
 }
 
 export async function signInWithGoogle() {
+  if (!auth) {
+    const err = new Error(
+      `Firebase is awaiting build-time secrets for ${firebaseDiagnostics.projectId}.`,
+    ) as Error & { code?: string };
+    err.code = 'auth/not-configured';
+    throw err;
+  }
   return signInWithPopup(auth, googleProvider);
 }
 
 export async function signOutUser() {
+  if (!auth) return;
   return firebaseSignOut(auth);
 }
 

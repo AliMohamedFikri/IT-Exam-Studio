@@ -266,6 +266,12 @@ export default function App() {
 
   // Firebase Auth listener
   useEffect(() => {
+    if (!auth) {
+      setFirebaseUser(null);
+      setProfile(null);
+      checkedOnLoginRef.current = null;
+      return;
+    }
     const unsub = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       if (!user) {
@@ -837,6 +843,7 @@ export default function App() {
               workspace={workspace}
               currentUser={authUserSummary}
               onRequestSignIn={() => void handleSignIn()}
+              onOpenSettings={() => navigateTo('settings')}
               onCopyFromPool={(item: GlobalPoolItem, questions: Question[], target) => {
                 const res = cloneGlobalPoolToWorkspace(workspace, item, questions, target);
                 setWorkspace(res.ws);

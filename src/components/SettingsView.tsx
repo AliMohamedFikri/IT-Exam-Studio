@@ -268,7 +268,7 @@ export function SettingsView({
                 Connection Diagnostics
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Active project identifiers · {diagnostics.source === 'env-secrets' ? 'Environment Secrets' : 'Bundled Default'}
+                Target project identifiers · {diagnostics.isConfigured ? 'Environment Secrets Active' : 'Awaiting Build Secrets'}
               </p>
             </div>
             <button
@@ -292,7 +292,7 @@ export function SettingsView({
 
           <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 text-xs sm:grid-cols-2">
             <div className="space-y-0.5">
-              <dt className="text-slate-500 dark:text-slate-400">Active Project ID</dt>
+              <dt className="text-slate-500 dark:text-slate-400">Target Project ID</dt>
               <dd className="font-mono font-medium break-all text-slate-900 tabular-nums dark:text-slate-100">
                 {diagnostics.projectId}
               </dd>
@@ -323,28 +323,28 @@ export function SettingsView({
             </div>
           </dl>
 
-          {diagnostics.hasPartialEnvOverrides ? (
+          {!diagnostics.isConfigured ? (
             <div className="flex items-start gap-2 pt-1 text-xs leading-relaxed text-amber-800 dark:text-amber-300">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
               <p>
-                Partial build variables were detected (<span className="font-mono">{diagnostics.presentOverrideKeys.join(', ')}</span>), so this build fell back to <span className="font-mono">{diagnostics.projectId}</span>. Add missing required variables (<span className="font-mono">{diagnostics.missingRequiredKeys.join(', ')}</span>) to activate your custom Firebase project.
+                {customHost
+                  ? `Running on "${currentHost}" in Local Guest Mode targeting "${diagnostics.projectId}". Legacy project fallback has been retired. Missing build secrets: `
+                  : `Cloud Sync is paused in Local Guest Mode targeting "${diagnostics.projectId}". Missing build secrets: `}
+                <span className="font-mono">{diagnostics.missingRequiredKeys.join(', ')}</span>
+                {diagnostics.hasPartialEnvOverrides
+                  ? ` (found partial keys: ${diagnostics.presentOverrideKeys.join(', ')}).`
+                  : '.'}{' '}
+                Add <span className="font-mono">VITE_FIREBASE_*</span> secrets in GitHub Repository → Settings → Secrets and variables → Actions and re-run Deploy Pages to enable Google Sign-In and Firestore.
               </p>
             </div>
-          ) : customHost && diagnostics.source === 'applet-default' ? (
-            <div className="flex items-start gap-2 pt-1 text-xs leading-relaxed text-amber-800 dark:text-amber-300">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-              <p>
-                This deployment on <span className="font-mono">{currentHost}</span> is using the bundled default project <span className="font-mono">{diagnostics.projectId}</span>. To switch Google Sign-In and Firestore to your own Firebase project (such as <span className="font-mono">it-exam-studio</span>), add <span className="font-mono">VITE_FIREBASE_API_KEY</span>, <span className="font-mono">VITE_FIREBASE_PROJECT_ID</span>, <span className="font-mono">VITE_FIREBASE_APP_ID</span>, <span className="font-mono">VITE_FIREBASE_AUTH_DOMAIN</span>, <span className="font-mono">VITE_FIREBASE_STORAGE_BUCKET</span>, <span className="font-mono">VITE_FIREBASE_MESSAGING_SENDER_ID</span>, and <span className="font-mono">VITE_FIREBASE_FIRESTORE_DATABASE_ID</span> in GitHub Repository Secrets and re-run Deploy Pages, then authorize <span className="font-mono">{currentHost}</span> in that project.
-              </p>
-            </div>
-          ) : diagnostics.source === 'env-secrets' ? (
+          ) : (
             <div className="flex items-start gap-2 pt-1 text-xs leading-relaxed text-emerald-800 dark:text-emerald-300">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
               <p>
-                Active build is configured via environment secrets for <span className="font-mono">{diagnostics.projectId}</span>. Ensure <span className="font-mono">{currentHost}</span> is listed under Firebase Console → Authentication → Settings → Authorized domains.
+                Active build is connected via environment secrets to <span className="font-mono">{diagnostics.projectId}</span>. Ensure <span className="font-mono">{currentHost}</span> is listed under Firebase Console → Authentication → Settings → Authorized domains.
               </p>
             </div>
-          ) : null}
+          )}
         </div>
       </section>
 

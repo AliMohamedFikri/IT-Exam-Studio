@@ -24,7 +24,7 @@ import {
   WorkspaceState,
 } from '../types/exam';
 import { isBuiltInExamId, isBuiltInQuestionId, makeId } from '../utils/workspaceStore';
-import { OperationType, db, handleFirestoreError } from './firebase';
+import { OperationType, handleFirestoreError, requireDb } from './firebase';
 
 function safeId(raw: string, prefix: string): string {
   const cleaned = raw.replace(/[^a-zA-Z0-9_\-]/g, '-').slice(0, 120);
@@ -62,7 +62,7 @@ async function commitInChunks(
 ) {
   const CHUNK_SIZE = 350;
   for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
-    const batch = writeBatch(db);
+    const batch = writeBatch(requireDb());
     for (const op of ops.slice(i, i + CHUNK_SIZE)) {
       if (op.kind === 'set') batch.set(op.ref, op.data);
       else batch.delete(op.ref);
@@ -76,7 +76,7 @@ async function commitInChunks(
 export async function fetchUserProfile(uid: string): Promise<UserProfile | null> {
   const path = `users/${uid}`;
   try {
-    const snap = await getDoc(doc(db, 'users', uid));
+    const snap = await getDoc(doc(requireDb(), 'users', uid));
     if (!snap.exists()) return null;
     const d = snap.data();
     return {
@@ -116,7 +116,7 @@ export async function saveUserProfile(
     updatedAt,
   });
   try {
-    await setDoc(doc(db, 'users', uid), payload);
+    await setDoc(doc(requireDb(), 'users', uid), payload);
     return {
       uid,
       displayName: payload.displayName,
@@ -143,13 +143,13 @@ export async function pullCloudWorkspace(uid: string): Promise<CloudWorkspaceSna
   const basePath = `users/${uid}`;
   try {
     const [profileSnap, gradesSnap, semSnap, subSnap, examSnap, qSnap, histSnap] = await Promise.all([
-      getDoc(doc(db, 'users', uid)),
-      getDocs(query(collection(db, 'users', uid, 'grades'), limit(50))),
-      getDocs(query(collection(db, 'users', uid, 'semesters'), limit(100))),
-      getDocs(query(collection(db, 'users', uid, 'subjects'), limit(200))),
-      getDocs(query(collection(db, 'users', uid, 'exams'), limit(300))),
-      getDocs(query(collection(db, 'users', uid, 'questions'), limit(1500))),
-      getDocs(query(collection(db, 'users', uid, 'history'), limit(100))),
+      getDoc(doc(requireDb(), 'users', uid)),
+      getDocs(query(collection(requireDb(), 'users', uid, 'grades'), limit(50))),
+      getDocs(query(collection(requireDb(), 'users', uid, 'semesters'), limit(100))),
+      getDocs(query(collection(requireDb(), 'users', uid, 'subjects'), limit(200))),
+      getDocs(query(collection(requireDb(), 'users', uid, 'exams'), limit(300))),
+      getDocs(query(collection(requireDb(), 'users', uid, 'questions'), limit(1500))),
+      getDocs(query(collection(requireDb(), 'users', uid, 'history'), limit(100))),
     ]);
 
     const pData = profileSnap.exists() ? profileSnap.data() : null;
@@ -324,7 +324,7 @@ export async function pushCloudWorkspace(
 
     ops.push({
       kind: 'set',
-      ref: doc(db, 'users', uid),
+      ref: doc(requireDb(), 'users', uid),
       data: compact({
         uid,
         displayName: (profile.displayName || 'Student').trim().slice(0, 120),
@@ -343,7 +343,7 @@ export async function pushCloudWorkspace(
       keepGrades.add(id);
       ops.push({
         kind: 'set',
-        ref: doc(db, 'users', uid, 'grades', id),
+        ref: doc(requireDb(), 'users', uid, 'grades', id),
         data: compact({
           id,
           ownerUid: uid,
@@ -360,7 +360,7 @@ export async function pushCloudWorkspace(
       keepSems.add(id);
       ops.push({
         kind: 'set',
-        ref: doc(db, 'users', uid, 'semesters', id),
+        ref: doc(requireDb(), 'users', uid, 'semesters', id),
         data: compact({
           id,
           ownerUid: uid,
@@ -378,7 +378,7 @@ export async function pushCloudWorkspace(
       keepSubs.add(id);
       ops.push({
         kind: 'set',
-        ref: doc(db, 'users', uid, 'subjects', id),
+        ref: doc(requireDb(), 'users', uid, 'subjects', id),
         data: compact({
           id,
           ownerUid: uid,
@@ -400,7 +400,7 @@ export async function pushCloudWorkspace(
       keepExams.add(id);
       ops.push({
         kind: 'set',
-        ref: doc(db, 'users', uid, 'exams', id),
+        ref: doc(requireDb(), 'users', uid, 'exams', id),
         data: compact({
           id,
           ownerUid: uid,
@@ -424,7 +424,7 @@ export async function pushCloudWorkspace(
       keepQuestions.add(id);
       ops.push({
         kind: 'set',
-        ref: doc(db, 'users', uid, 'questions', id),
+        ref: doc(requireDb(), 'users', uid, 'questions', id),
         data: compact({
           id,
           ownerUid: uid,
@@ -452,7 +452,7 @@ export async function pushCloudWorkspace(
       if (existingHistIds.has(id)) continue;
       ops.push({
         kind: 'set',
-        ref: doc(db, 'users', uid, 'history', id),
+        ref: doc(requireDb(), 'users', uid, 'history', id),
         data: compact({
           id,
           ownerUid: uid,
@@ -479,29 +479,29 @@ export async function pushCloudWorkspace(
     if (existingCloudSnapshot) {
       for (const g of existingCloudSnapshot.workspace.grades) {
         const id = safeId(g.id, 'grade');
-        if (!keepGrades.has(id)) ops.push({ kind: 'delete', ref: doc(db, 'users', uid, 'grades', id) });
+        if (!keepGrades.has(id)) ops.push({ kind: 'delete', ref: doc(requireDb(), 'users', uid, 'grades', id) });
       }
       for (const s of existingCloudSnapshot.workspace.semesters) {
         const id = safeId(s.id, 'sem');
-        if (!keepSems.has(id)) ops.push({ kind: 'delete', ref: doc(db, 'users', uid, 'semesters', id) });
+        if (!keepSems.has(id)) ops.push({ kind: 'delete', ref: doc(requireDb(), 'users', uid, 'semesters', id) });
       }
       for (const s of existingCloudSnapshot.workspace.subjects) {
         const id = safeId(s.id, 'subject');
-        if (!keepSubs.has(id)) ops.push({ kind: 'delete', ref: doc(db, 'users', uid, 'subjects', id) });
+        if (!keepSubs.has(id)) ops.push({ kind: 'delete', ref: doc(requireDb(), 'users', uid, 'subjects', id) });
       }
       for (const ex of [
         ...existingCloudSnapshot.workspace.customExams,
         ...Object.values(existingCloudSnapshot.workspace.examOverrides ?? {}),
       ]) {
         const id = safeId(ex.id, 'exam');
-        if (!keepExams.has(id)) ops.push({ kind: 'delete', ref: doc(db, 'users', uid, 'exams', id) });
+        if (!keepExams.has(id)) ops.push({ kind: 'delete', ref: doc(requireDb(), 'users', uid, 'exams', id) });
       }
       for (const q of [
         ...existingCloudSnapshot.workspace.customQuestions,
         ...Object.values(existingCloudSnapshot.workspace.questionOverrides ?? {}),
       ]) {
         const id = safeId(q.id, 'q');
-        if (!keepQuestions.has(id)) ops.push({ kind: 'delete', ref: doc(db, 'users', uid, 'questions', id) });
+        if (!keepQuestions.has(id)) ops.push({ kind: 'delete', ref: doc(requireDb(), 'users', uid, 'questions', id) });
       }
     }
 
@@ -517,7 +517,7 @@ export async function recordAttemptInCloud(uid: string, attempt: ExamAttemptReco
   const path = `users/${uid}/history/${id}`;
   try {
     await setDoc(
-      doc(db, 'users', uid, 'history', id),
+      doc(requireDb(), 'users', uid, 'history', id),
       compact({
         id,
         ownerUid: uid,
@@ -548,7 +548,7 @@ export async function recordAttemptInCloud(uid: string, attempt: ExamAttemptReco
 export async function fetchLeaderboardEntries(): Promise<LeaderboardEntry[]> {
   const path = 'leaderboard';
   try {
-    const q = query(collection(db, 'leaderboard'), where('attemptsCount', '>=', 1), limit(150));
+    const q = query(collection(requireDb(), 'leaderboard'), where('attemptsCount', '>=', 1), limit(150));
     const snap = await getDocs(q);
     return snap.docs
       .map((d) => {
@@ -632,7 +632,7 @@ export async function publishUserLeaderboardSummaries(
       const id = safeId(`lb-${uid.slice(0, 24)}-${stableSlugHash(key)}`, 'lb');
       return {
         kind: 'set' as const,
-        ref: doc(db, 'leaderboard', id),
+        ref: doc(requireDb(), 'leaderboard', id),
         data: compact({
           id,
           ownerUid: uid,
@@ -659,7 +659,7 @@ export async function publishUserLeaderboardSummaries(
 export async function removeUserLeaderboardEntries(uid: string): Promise<void> {
   const path = 'leaderboard';
   try {
-    const q = query(collection(db, 'leaderboard'), where('ownerUid', '==', uid), limit(200));
+    const q = query(collection(requireDb(), 'leaderboard'), where('ownerUid', '==', uid), limit(200));
     const snap = await getDocs(q);
     if (snap.empty) return;
     const ops = snap.docs.map((d) => ({ kind: 'delete' as const, ref: d.ref }));
@@ -674,7 +674,7 @@ export async function removeUserLeaderboardEntries(uid: string): Promise<void> {
 export async function fetchGlobalPoolItems(): Promise<GlobalPoolItem[]> {
   const path = 'globalPool';
   try {
-    const q = query(collection(db, 'globalPool'), where('questionCount', '>=', 1), limit(60));
+    const q = query(collection(requireDb(), 'globalPool'), where('questionCount', '>=', 1), limit(60));
     const snap = await getDocs(q);
     return snap.docs
       .map((d) => {
@@ -706,7 +706,7 @@ export async function fetchGlobalPoolItems(): Promise<GlobalPoolItem[]> {
 export async function fetchGlobalPoolQuestions(poolId: string): Promise<Question[]> {
   const path = `globalPool/${poolId}/questions`;
   try {
-    const snap = await getDocs(query(collection(db, 'globalPool', poolId, 'questions'), limit(300)));
+    const snap = await getDocs(query(collection(requireDb(), 'globalPool', poolId, 'questions'), limit(300)));
     return snap.docs.map((d) => {
       const x = d.data();
       return compact({
@@ -792,12 +792,12 @@ export async function publishToGlobalPool(
 
   try {
     // 1. Write parent metadata doc first so Master Gate exists() passes for subcollection writes
-    await setDoc(doc(db, 'globalPool', poolId), compact({ ...metaDoc }));
+    await setDoc(doc(requireDb(), 'globalPool', poolId), compact({ ...metaDoc }));
 
     // 2. Write questions subcollection in safe batches
     const ops = questionList.map((q) => ({
       kind: 'set' as const,
-      ref: doc(db, 'globalPool', poolId, 'questions', q.id),
+      ref: doc(requireDb(), 'globalPool', poolId, 'questions', q.id),
       data: compact({
         id: q.id,
         ownerUid: uid,
@@ -825,10 +825,10 @@ export async function publishToGlobalPool(
 export async function deleteGlobalPoolItem(poolId: string): Promise<void> {
   const path = `globalPool/${poolId}`;
   try {
-    const qSnap = await getDocs(query(collection(db, 'globalPool', poolId, 'questions'), limit(350)));
+    const qSnap = await getDocs(query(collection(requireDb(), 'globalPool', poolId, 'questions'), limit(350)));
     const ops = qSnap.docs.map((d) => ({ kind: 'delete' as const, ref: d.ref }));
     if (ops.length > 0) await commitInChunks(ops);
-    await deleteDoc(doc(db, 'globalPool', poolId));
+    await deleteDoc(doc(requireDb(), 'globalPool', poolId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

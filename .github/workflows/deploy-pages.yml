@@ -18,6 +18,8 @@ concurrency:
 
 jobs:
   build:
+    environment:
+      name: github-pages
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -36,6 +38,16 @@ jobs:
 
       - name: Run unit tests
         run: npx tsx --test src/utils/*.test.ts
+
+      - name: Check Firebase secrets availability (boolean only)
+        env:
+          HAS_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY != '' }}
+          HAS_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID != '' }}
+          HAS_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID != '' }}
+        run: |
+          echo "VITE_FIREBASE_API_KEY set: $HAS_API_KEY"
+          echo "VITE_FIREBASE_PROJECT_ID set: $HAS_PROJECT_ID"
+          echo "VITE_FIREBASE_APP_ID set: $HAS_APP_ID"
 
       - name: Build for GitHub Pages
         env:

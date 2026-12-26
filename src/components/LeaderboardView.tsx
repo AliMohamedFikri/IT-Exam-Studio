@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { RefreshCw, Settings, Trophy } from 'lucide-react';
 import { LeaderboardEntry } from '../types/exam';
 import { fetchLeaderboardEntries } from '../lib/cloudService';
+import { firebaseDiagnostics, isFirebaseConfigured } from '../lib/firebase';
 
 interface LeaderboardViewProps {
   currentUid?: string;
@@ -21,6 +22,12 @@ export function LeaderboardView({
   const [examFilter, setExamFilter] = useState('all');
 
   const load = async () => {
+    if (!isFirebaseConfigured) {
+      setEntries([]);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -148,7 +155,24 @@ export function LeaderboardView({
 
       {/* Ranked Table */}
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-        {loading ? (
+        {!isFirebaseConfigured ? (
+          <div className="space-y-3 p-10 text-center">
+            <Trophy className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" aria-hidden="true" />
+            <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              Cloud Leaderboard requires Firebase secrets
+            </p>
+            <p className="mx-auto max-w-lg text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              This build is running in Local Guest Mode targeting <span className="font-mono">{firebaseDiagnostics.projectId}</span> without build-time <span className="font-mono">VITE_FIREBASE_*</span> secrets. Local exams and scores remain saved on this device.
+            </p>
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600"
+            >
+              Open Connection Diagnostics
+            </button>
+          </div>
+        ) : loading ? (
           <p className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
             Loading leaderboard scores…
           </p>

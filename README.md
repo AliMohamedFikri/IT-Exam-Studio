@@ -49,7 +49,7 @@ Pushing to either `main` or `master` automatically runs the **Deploy to GitHub P
 One-time setup checklist:
 1. **GitHub Pages Source**: In your repository, go to **Settings → Pages → Build and deployment → Source** and select **GitHub Actions**.
 2. **Firebase Google Sign-In Domain**: In **Firebase Console** (for your active project), open **Authentication → Settings → Authorized domains**, click **Add domain**, and enter `alimohamedfikri.github.io` (domain only, without `https://` or `/IT-Exam-Studio/`).
-3. **Optional Custom Firebase Project via GitHub Secrets (`it-exam-studio`)**: To point the deployed GitHub Pages build at your own Firebase project instead of `firebase-applet-config.json`, add these repository secrets under **Settings → Secrets and variables → Actions**:
+3. **Required for Cloud Sync on GitHub Pages (`it-exam-studio`)**: Secrets entered inside AI Studio stay only inside AI Studio. To enable Google Sign-In, Cloud Sync, Leaderboard, and Global Pool on GitHub Pages (legacy fallback to `gen-lang-client-0676019247` is permanently retired), add these repository secrets under **Settings → Secrets and variables → Actions**:
    - `VITE_FIREBASE_API_KEY`
    - `VITE_FIREBASE_AUTH_DOMAIN` (e.g. `it-exam-studio.firebaseapp.com`)
    - `VITE_FIREBASE_PROJECT_ID` (`it-exam-studio`)
@@ -59,8 +59,8 @@ One-time setup checklist:
    - `VITE_FIREBASE_FIRESTORE_DATABASE_ID` (`ai-studio-dipexamstudio-deda7884-f862-42f5-bd43-24c4e1129e90`)
    - `VITE_FIREBASE_MEASUREMENT_ID` (optional)
 
-   If the three required secrets (`API_KEY`, `PROJECT_ID`, `APP_ID`) are all present, the build uses them cleanly without mixing values from `firebase-applet-config.json`. Remember to enable **Google Sign-In**, deploy `firestore.rules`, and authorize `alimohamedfikri.github.io` inside that project's Firebase Console.
-4. **Verify Active Connection in Settings**: Open **Settings → Connection Diagnostics** in the live app to confirm the active **Project ID**, **Auth Domain**, **Firestore Database ID**, **Config Source** (`GitHub / Env Secrets` vs `Bundled Default`), and current hostname. If Google Sign-In fails on an unauthorized domain, the error banner identifies the active project and links directly to diagnostics.
+   The Pages workflow (`build` job with `environment: github-pages`) reads both Repository secrets and `github-pages` Environment secrets, and logs boolean availability in CI. Remember to enable **Google Sign-In**, deploy `firestore.rules`, and authorize `alimohamedfikri.github.io` inside `it-exam-studio`. Until those secrets are added to GitHub, the live site runs cleanly in **Local Guest Mode** without falling back to `gen-lang-client-0676019247`.
+4. **Verify Active Connection in Settings**: Open **Settings → Connection Diagnostics** in the live app to confirm the target **Project ID** (`it-exam-studio`), **Auth Domain**, **Firestore Database ID**, **Config Source** (`GitHub / Env Secrets` vs `Awaiting Secrets`), and current hostname.
 
 ## Development & Verification
 

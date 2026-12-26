@@ -20,9 +20,10 @@ export interface FirebaseEnvInput {
   VITE_FIREBASE_MEASUREMENT_ID?: string;
 }
 
-export type FirebaseConfigSource = 'env-secrets' | 'applet-default';
+export type FirebaseConfigSource = 'env-secrets' | 'awaiting-secrets';
 
 export interface FirebaseConfigDiagnostics {
+  isConfigured: boolean;
   projectId: string;
   authDomain: string;
   firestoreDatabaseId: string;
@@ -34,9 +35,14 @@ export interface FirebaseConfigDiagnostics {
 }
 
 export interface ResolvedFirebaseConfigResult {
-  config: FirebaseClientConfig;
+  config: FirebaseClientConfig | null;
   diagnostics: FirebaseConfigDiagnostics;
 }
+
+export const DEFAULT_TARGET_PROJECT_ID = 'it-exam-studio';
+export const DEFAULT_TARGET_AUTH_DOMAIN = 'it-exam-studio.firebaseapp.com';
+export const DEFAULT_TARGET_DATABASE_ID =
+  'ai-studio-dipexamstudio-deda7884-f862-42f5-bd43-24c4e1129e90';
 
 const REQUIRED_OVERRIDE_KEYS = [
   'VITE_FIREBASE_API_KEY',
@@ -61,11 +67,12 @@ function clean(value: unknown): string {
 
 /**
  * Resolves the active Firebase web client config plus non-secret diagnostics.
- * Never exposes secrets (such as apiKey) in diagnostics metadata.
+ * Intentionally never falls back to legacy bundled projects when VITE_FIREBASE_*
+ * secrets are absent, keeping the app safely in Local Guest Mode until secrets
+ * for the target project (it-exam-studio) are provided at build time.
  */
 export function resolveFirebaseConfigWithDiagnostics(
   env: FirebaseEnvInput,
-  fallback: FirebaseClientConfig,
 ): ResolvedFirebaseConfigResult {
   const apiKey = clean(env.VITE_FIREBASE_API_KEY);
   const projectId = clean(env.VITE_FIREBASE_PROJECT_ID);
@@ -95,6 +102,7 @@ export function resolveFirebaseConfigWithDiagnostics(
     return {
       config,
       diagnostics: {
+        isConfigured: true,
         projectId: config.projectId,
         authDomain: config.authDomain,
         firestoreDatabaseId: config.firestoreDatabaseId,
@@ -107,14 +115,24 @@ export function resolveFirebaseConfigWithDiagnostics(
     };
   }
 
+  const targetProjectId = projectId || DEFAULT_TARGET_PROJECT_ID;
+  const targetAuthDomain =
+    clean(env.VITE_FIREBASE_AUTH_DOMAIN) ||
+    (targetProjectId === DEFAULT_TARGET_PROJECT_ID
+      ? DEFAULT_TARGET_AUTH_DOMAIN
+      : `${targetProjectId}.firebaseapp.com`);
+  const targetDbId =
+    clean(env.VITE_FIREBASE_FIRESTORE_DATABASE_ID) || DEFAULT_TARGET_DATABASE_ID;
+
   return {
-    config: fallback,
+    config: null,
     diagnostics: {
-      projectId: fallback.projectId,
-      authDomain: fallback.authDomain,
-      firestoreDatabaseId: fallback.firestoreDatabaseId || '(default)',
-      source: 'applet-default',
-      sourceLabel: 'Bundled Default (firebase-applet-config.json)',
+      isConfigured: false,
+      projectId: targetProjectId,
+      authDomain: targetAuthDomain,
+      firestoreDatabaseId: targetDbId,
+      source: 'awaiting-secrets',
+      sourceLabel: 'Awaiting Secrets (Local Guest Mode)',
       hasPartialEnvOverrides: presentOverrideKeys.length > 0,
       presentOverrideKeys,
       missingRequiredKeys,
@@ -122,19 +140,8 @@ export function resolveFirebaseConfigWithDiagnostics(
   };
 }
 
-/**
- * Resolves the active Firebase web client config.
- * When VITE_FIREBASE_API_KEY, VITE_FIREBASE_PROJECT_ID, and VITE_FIREBASE_APP_ID
- * are all provided (for example via GitHub Actions Secrets or a local .env file),
- * uses that complete environment config without mixing fields from fallback config.
- * Otherwise falls back to the bundled firebase-applet-config.json so local preview
- * and empty CI secret runs remain cleanly initialized.
- */
-export function resolveFirebaseConfig(
-  env: FirebaseEnvInput,
-  fallback: FirebaseClientConfig,
-): FirebaseClientConfig {
-  return resolveFirebaseConfigWithDiagnostics(env, fallback).config;
+export function resolveFirebaseConfig(env: FirebaseEnvInput): FirebaseClientConfig | null {
+  return resolveFirebaseConfigWithDiagnostics(env).config;
 }
 
 export function isCustomDeploymentHost(hostname: string): boolean {
@@ -164,15 +171,13 @@ export function formatFirebaseAuthError(
   const msg = error instanceof Error ? error.message : String(error ?? '');
   const host = hostname.trim() || 'this domain';
 
+  if (!diagnostics.isConfigured || code === 'auth/not-configured') {
+    const missing = diagnostics.missingRequiredKeys.join(', ') || 'VITE_FIREBASE_API_KEY, VITE_FIREBASE_PROJECT_ID, VITE_FIREBASE_APP_ID';
+    return `Google Sign-In is paused on "${host}" because build-time secrets for "${diagnostics.projectId}" are not set yet (missing: ${missing}). Add those secrets in GitHub → Settings → Secrets and variables → Actions and re-run Deploy Pages.`;
+  }
+
   if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
-    const switchHint =
-      diagnostics.source === 'applet-default'
-        ? `, or configure VITE_FIREBASE_API_KEY, VITE_FIREBASE_PROJECT_ID, and VITE_FIREBASE_APP_ID in GitHub Actions Secrets and re-run Deploy Pages to switch away from "${diagnostics.projectId}".`
-        : '.';
-    const partialHint = diagnostics.hasPartialEnvOverrides
-      ? ` Partial env override detected (missing ${diagnostics.missingRequiredKeys.join(', ')}).`
-      : '';
-    return `Domain "${host}" is not authorized in active Firebase project "${diagnostics.projectId}" (authDomain: ${diagnostics.authDomain} · source: ${diagnostics.sourceLabel}). Add "${host}" in Firebase Console → ${diagnostics.projectId} → Authentication → Settings → Authorized domains${switchHint}${partialHint}`;
+    return `Domain "${host}" is not authorized in active Firebase project "${diagnostics.projectId}" (authDomain: ${diagnostics.authDomain} · source: ${diagnostics.sourceLabel}). Add "${host}" in Firebase Console → ${diagnostics.projectId} → Authentication → Settings → Authorized domains.`;
   }
   if (code === 'auth/popup-blocked' || msg.includes('auth/popup-blocked')) {
     return `Google Sign-In popup was blocked by the browser on "${host}" (project: ${diagnostics.projectId}). Allow popups for this site and try again.`;
