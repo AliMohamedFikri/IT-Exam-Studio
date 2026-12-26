@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FirebaseClientConfig, resolveFirebaseConfig } from './firebaseConfig';
+import {
+  FirebaseClientConfig,
+  formatFirebaseAuthError,
+  isCustomDeploymentHost,
+  resolveFirebaseConfig,
+  resolveFirebaseConfigWithDiagnostics,
+} from './firebaseConfig';
 
 const FALLBACK: FirebaseClientConfig = {
   projectId: 'fallback-proj',
@@ -69,4 +75,59 @@ test('resolveFirebaseConfig defaults firestoreDatabaseId to (default) when omitt
   );
   assert.equal(cfg.projectId, 'it-exam-studio');
   assert.equal(cfg.firestoreDatabaseId, '(default)');
+});
+
+test('resolveFirebaseConfigWithDiagnostics tracks source, partial overrides, and missing keys without leaking apiKey', () => {
+  const full = resolveFirebaseConfigWithDiagnostics(
+    {
+      VITE_FIREBASE_API_KEY: 'super-secret-value',
+      VITE_FIREBASE_PROJECT_ID: 'it-exam-studio',
+      VITE_FIREBASE_APP_ID: '1:545213353758:web:xyz',
+    },
+    FALLBACK,
+  );
+  assert.equal(full.diagnostics.source, 'env-secrets');
+  assert.equal(full.diagnostics.sourceLabel, 'GitHub / Env Secrets');
+  assert.equal(full.diagnostics.hasPartialEnvOverrides, false);
+  assert.deepEqual(full.diagnostics.missingRequiredKeys, []);
+  assert.equal(JSON.stringify(full.diagnostics).includes('super-secret-value'), false);
+
+  const partial = resolveFirebaseConfigWithDiagnostics(
+    {
+      VITE_FIREBASE_PROJECT_ID: 'it-exam-studio',
+      VITE_FIREBASE_API_KEY: '',
+      VITE_FIREBASE_APP_ID: '',
+    },
+    FALLBACK,
+  );
+  assert.equal(partial.diagnostics.source, 'applet-default');
+  assert.equal(partial.diagnostics.projectId, 'fallback-proj');
+  assert.equal(partial.diagnostics.hasPartialEnvOverrides, true);
+  assert.deepEqual(partial.diagnostics.presentOverrideKeys, ['VITE_FIREBASE_PROJECT_ID']);
+  assert.deepEqual(partial.diagnostics.missingRequiredKeys, [
+    'VITE_FIREBASE_API_KEY',
+    'VITE_FIREBASE_APP_ID',
+  ]);
+});
+
+test('isCustomDeploymentHost distinguishes localhost and AI Studio preview from custom domains like GitHub Pages', () => {
+  assert.equal(isCustomDeploymentHost('localhost'), false);
+  assert.equal(isCustomDeploymentHost('127.0.0.1'), false);
+  assert.equal(isCustomDeploymentHost('ais-dev-demo.europe-west2.run.app'), false);
+  assert.equal(isCustomDeploymentHost('aistudio.google.com'), false);
+  assert.equal(isCustomDeploymentHost('alimohamedfikri.github.io'), true);
+});
+
+test('formatFirebaseAuthError includes active project, authDomain, source, and switch hint on unauthorized-domain', () => {
+  const defaultDiag = resolveFirebaseConfigWithDiagnostics({}, FALLBACK).diagnostics;
+  const msg = formatFirebaseAuthError(
+    { code: 'auth/unauthorized-domain', message: 'Firebase: Error (auth/unauthorized-domain).' },
+    defaultDiag,
+    'alimohamedfikri.github.io',
+  );
+  assert.match(msg, /alimohamedfikri\.github\.io/);
+  assert.match(msg, /fallback-proj/);
+  assert.match(msg, /fallback-proj\.firebaseapp\.com/);
+  assert.match(msg, /Bundled Default/);
+  assert.match(msg, /VITE_FIREBASE_API_KEY/);
 });

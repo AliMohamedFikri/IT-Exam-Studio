@@ -60,6 +60,7 @@ One-time setup checklist:
    - `VITE_FIREBASE_MEASUREMENT_ID` (optional)
 
    If the three required secrets (`API_KEY`, `PROJECT_ID`, `APP_ID`) are all present, the build uses them cleanly without mixing values from `firebase-applet-config.json`. Remember to enable **Google Sign-In**, deploy `firestore.rules`, and authorize `alimohamedfikri.github.io` inside that project's Firebase Console.
+4. **Verify Active Connection in Settings**: Open **Settings → Connection Diagnostics** in the live app to confirm the active **Project ID**, **Auth Domain**, **Firestore Database ID**, **Config Source** (`GitHub / Env Secrets` vs `Bundled Default`), and current hostname. If Google Sign-In fails on an unauthorized domain, the error banner identifies the active project and links directly to diagnostics.
 
 ## Development & Verification
 

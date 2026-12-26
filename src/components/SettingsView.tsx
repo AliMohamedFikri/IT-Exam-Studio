@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import {
+  AlertTriangle,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   GitMerge,
   LogIn,
@@ -23,6 +26,10 @@ import {
   parseAndValidateBackup,
 } from '../utils/workspaceStore';
 import { triggerFileDownload } from '../utils/importExport';
+import {
+  FirebaseConfigDiagnostics,
+  isCustomDeploymentHost,
+} from '../utils/firebaseConfig';
 import { ConfirmModal } from './ActionDialogs';
 
 interface SettingsViewProps {
@@ -33,6 +40,7 @@ interface SettingsViewProps {
   profile: UserProfile | null;
   lastSyncedAt?: string;
   isSyncing: boolean;
+  diagnostics: FirebaseConfigDiagnostics;
   onToggleTheme: () => void;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -50,6 +58,7 @@ export function SettingsView({
   profile,
   lastSyncedAt,
   isSyncing,
+  diagnostics,
   onToggleTheme,
   onSignIn,
   onSignOut,
@@ -64,8 +73,24 @@ export function SettingsView({
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [confirmResetDip, setConfirmResetDip] = useState(false);
   const [togglingPrivacy, setTogglingPrivacy] = useState(false);
+  const [copiedHost, setCopiedHost] = useState(false);
 
   const shareEnabled = profile?.shareScoresOnLeaderboard ?? true;
+  const currentHost =
+    typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : 'localhost';
+  const customHost = isCustomDeploymentHost(currentHost);
+
+  const handleCopyHostname = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(currentHost);
+        setCopiedHost(true);
+        window.setTimeout(() => setCopiedHost(false), 1500);
+      }
+    } catch {
+      // Clipboard API unavailable in restricted frames
+    }
+  };
 
   const handleExport = () => {
     const envelope = createBackupEnvelope(workspace, history);
@@ -233,6 +258,93 @@ export function SettingsView({
               }`}
             />
           </button>
+        </div>
+
+        {/* Firebase Connection & Setup Diagnostics */}
+        <div className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Connection Diagnostics
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Active project identifiers · {diagnostics.source === 'env-secrets' ? 'Environment Secrets' : 'Bundled Default'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleCopyHostname()}
+              className="inline-flex w-fit shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              {copiedHost ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  Copied Domain
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  Copy Domain
+                </>
+              )}
+            </button>
+          </div>
+
+          <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 text-xs sm:grid-cols-2">
+            <div className="space-y-0.5">
+              <dt className="text-slate-500 dark:text-slate-400">Active Project ID</dt>
+              <dd className="font-mono font-medium break-all text-slate-900 tabular-nums dark:text-slate-100">
+                {diagnostics.projectId}
+              </dd>
+            </div>
+            <div className="space-y-0.5">
+              <dt className="text-slate-500 dark:text-slate-400">Config Source</dt>
+              <dd className="font-medium text-slate-900 dark:text-slate-100">
+                {diagnostics.sourceLabel}
+              </dd>
+            </div>
+            <div className="space-y-0.5">
+              <dt className="text-slate-500 dark:text-slate-400">Auth Domain</dt>
+              <dd className="font-mono font-medium break-all text-slate-900 tabular-nums dark:text-slate-100">
+                {diagnostics.authDomain}
+              </dd>
+            </div>
+            <div className="space-y-0.5">
+              <dt className="text-slate-500 dark:text-slate-400">Firestore Database ID</dt>
+              <dd className="font-mono font-medium break-all text-slate-900 tabular-nums dark:text-slate-100">
+                {diagnostics.firestoreDatabaseId}
+              </dd>
+            </div>
+            <div className="space-y-0.5 sm:col-span-2">
+              <dt className="text-slate-500 dark:text-slate-400">Current Browser Hostname</dt>
+              <dd className="font-mono font-medium break-all text-slate-900 tabular-nums dark:text-slate-100">
+                {currentHost}
+              </dd>
+            </div>
+          </dl>
+
+          {diagnostics.hasPartialEnvOverrides ? (
+            <div className="flex items-start gap-2 pt-1 text-xs leading-relaxed text-amber-800 dark:text-amber-300">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+              <p>
+                Partial build variables were detected (<span className="font-mono">{diagnostics.presentOverrideKeys.join(', ')}</span>), so this build fell back to <span className="font-mono">{diagnostics.projectId}</span>. Add missing required variables (<span className="font-mono">{diagnostics.missingRequiredKeys.join(', ')}</span>) to activate your custom Firebase project.
+              </p>
+            </div>
+          ) : customHost && diagnostics.source === 'applet-default' ? (
+            <div className="flex items-start gap-2 pt-1 text-xs leading-relaxed text-amber-800 dark:text-amber-300">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+              <p>
+                This deployment on <span className="font-mono">{currentHost}</span> is using the bundled default project <span className="font-mono">{diagnostics.projectId}</span>. To switch Google Sign-In and Firestore to your own Firebase project (such as <span className="font-mono">it-exam-studio</span>), add <span className="font-mono">VITE_FIREBASE_API_KEY</span>, <span className="font-mono">VITE_FIREBASE_PROJECT_ID</span>, <span className="font-mono">VITE_FIREBASE_APP_ID</span>, <span className="font-mono">VITE_FIREBASE_AUTH_DOMAIN</span>, <span className="font-mono">VITE_FIREBASE_STORAGE_BUCKET</span>, <span className="font-mono">VITE_FIREBASE_MESSAGING_SENDER_ID</span>, and <span className="font-mono">VITE_FIREBASE_FIRESTORE_DATABASE_ID</span> in GitHub Repository Secrets and re-run Deploy Pages, then authorize <span className="font-mono">{currentHost}</span> in that project.
+              </p>
+            </div>
+          ) : diagnostics.source === 'env-secrets' ? (
+            <div className="flex items-start gap-2 pt-1 text-xs leading-relaxed text-emerald-800 dark:text-emerald-300">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              <p>
+                Active build is configured via environment secrets for <span className="font-mono">{diagnostics.projectId}</span>. Ensure <span className="font-mono">{currentHost}</span> is listed under Firebase Console → Authentication → Settings → Authorized domains.
+              </p>
+            </div>
+          ) : null}
         </div>
       </section>
 

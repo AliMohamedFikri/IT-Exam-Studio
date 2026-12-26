@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { Cloud, Menu, Plus } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Cloud, Menu, Plus, X } from 'lucide-react';
 import {
   ActiveExamSession,
   ExamAttemptRecord,
@@ -74,6 +74,7 @@ import {
 } from './utils/syncDiff';
 import {
   auth,
+  firebaseDiagnostics,
   formatAuthError,
   signInWithGoogle,
   signOutUser,
@@ -126,7 +127,11 @@ export default function App() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [syncMeta, setSyncMeta] = useState<SyncMeta>(() => loadSyncMeta());
   const [isSyncing, setIsSyncing] = useState(false);
-  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [syncNotice, setSyncNotice] = useState<{
+    tone: 'info' | 'error';
+    message: string;
+    showDiagnosticsLink?: boolean;
+  } | null>(null);
   const [pendingCloudSnapshot, setPendingCloudSnapshot] = useState<CloudWorkspaceSnapshot | null>(null);
   const [pendingDiffReport, setPendingDiffReport] = useState<SyncDiffReport | null>(null);
   const checkedOnLoginRef = useRef<string | null>(null);
@@ -240,11 +245,18 @@ export default function App() {
         } else {
           const syncedAt = new Date().toISOString();
           setSyncMeta({ lastSyncedAt: syncedAt, lastSyncedUid: user.uid });
-          setSyncNotice('Already up to date with Cloud Firestore.');
-          window.setTimeout(() => setSyncNotice(null), 3000);
+          const msg = 'Already up to date with Cloud Firestore.';
+          setSyncNotice({ tone: 'info', message: msg });
+          window.setTimeout(() => {
+            setSyncNotice((prev) => (prev?.message === msg ? null : prev));
+          }, 3000);
         }
       } catch {
-        setSyncNotice('Cloud sync check failed. You can keep working locally and retry from Settings.');
+        setSyncNotice({
+          tone: 'error',
+          message: 'Cloud sync check failed. You can keep working locally and retry from Settings.',
+          showDiagnosticsLink: true,
+        });
       } finally {
         setIsSyncing(false);
       }
@@ -356,10 +368,16 @@ export default function App() {
   );
 
   const handleSignIn = useCallback(async () => {
+    setSyncNotice(null);
     try {
       await signInWithGoogle();
+      setSyncNotice(null);
     } catch (error) {
-      setSyncNotice(formatAuthError(error));
+      setSyncNotice({
+        tone: 'error',
+        message: formatAuthError(error),
+        showDiagnosticsLink: true,
+      });
     }
   }, []);
 
@@ -367,8 +385,11 @@ export default function App() {
     await signOutUser();
     setPendingCloudSnapshot(null);
     setPendingDiffReport(null);
-    setSyncNotice('Signed out. Continuing locally in Guest Mode.');
-    window.setTimeout(() => setSyncNotice(null), 3000);
+    const msg = 'Signed out. Continuing locally in Guest Mode.';
+    setSyncNotice({ tone: 'info', message: msg });
+    window.setTimeout(() => {
+      setSyncNotice((prev) => (prev?.message === msg ? null : prev));
+    }, 3000);
   }, []);
 
   const handleConfirmSync = useCallback(
@@ -419,10 +440,17 @@ export default function App() {
         setSyncMeta({ lastSyncedAt: syncedAt, lastSyncedUid: firebaseUser.uid });
         setPendingDiffReport(null);
         setPendingCloudSnapshot(null);
-        setSyncNotice('Cloud Firestore sync complete.');
-        window.setTimeout(() => setSyncNotice(null), 3000);
+        const msg = 'Cloud Firestore sync complete.';
+        setSyncNotice({ tone: 'info', message: msg });
+        window.setTimeout(() => {
+          setSyncNotice((prev) => (prev?.message === msg ? null : prev));
+        }, 3000);
       } catch {
-        setSyncNotice('Could not finish syncing right now. Please try again.');
+        setSyncNotice({
+          tone: 'error',
+          message: 'Could not finish syncing right now. Please try again.',
+          showDiagnosticsLink: true,
+        });
       } finally {
         setIsSyncing(false);
       }
@@ -689,10 +717,46 @@ export default function App() {
 
         {syncNotice && (
           <div
-            role="status"
-            className="border-b border-blue-200 bg-blue-50 px-6 py-2 text-center text-xs font-medium text-blue-800 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-200"
+            role={syncNotice.tone === 'error' ? 'alert' : 'status'}
+            className={`border-b px-4 py-3 sm:px-6 lg:px-8 ${
+              syncNotice.tone === 'error'
+                ? 'border-red-200 bg-red-50 text-red-900 dark:border-red-900/70 dark:bg-red-950/50 dark:text-red-100'
+                : 'border-blue-200 bg-blue-50 text-blue-900 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-100'
+            }`}
           >
-            {syncNotice}
+            <div className="mx-auto flex max-w-6xl flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 items-start gap-2.5 text-xs leading-relaxed font-medium">
+                {syncNotice.tone === 'error' ? (
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-700 dark:text-red-400" aria-hidden="true" />
+                ) : (
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-blue-700 dark:text-blue-400" aria-hidden="true" />
+                )}
+                <p className="min-w-0 break-words">{syncNotice.message}</p>
+              </div>
+              <div className="flex shrink-0 items-center justify-end gap-2">
+                {syncNotice.tone === 'error' && syncNotice.showDiagnosticsLink && view !== 'settings' && (
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('settings')}
+                    className="whitespace-nowrap rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100 dark:border-red-800 dark:bg-slate-900 dark:text-red-200 dark:hover:bg-red-950"
+                  >
+                    Open Diagnostics
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSyncNotice(null)}
+                  aria-label="Dismiss notification"
+                  className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
+                    syncNotice.tone === 'error'
+                      ? 'text-red-700 hover:bg-red-100 dark:text-red-300 dark:hover:bg-red-900/50'
+                      : 'text-blue-700 hover:bg-blue-100 dark:text-blue-300 dark:hover:bg-blue-900/50'
+                  }`}
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -790,6 +854,7 @@ export default function App() {
               profile={profile}
               lastSyncedAt={syncMeta.lastSyncedAt}
               isSyncing={isSyncing}
+              diagnostics={firebaseDiagnostics}
               onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
               onSignIn={() => void handleSignIn()}
               onSignOut={() => void handleSignOut()}
