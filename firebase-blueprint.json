@@ -150,6 +150,24 @@
         "summary": { "type": "object" }
       },
       "required": ["id", "ownerUid", "examId", "examTitle", "completedAt", "summary"]
+    },
+    "ClassScoreRecord": {
+      "title": "Class Score Record",
+      "description": "Private imported classmate score entry stored under /users/{uid}/classScores for personal rank comparison.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "studentCode": { "type": "string", "maxLength": 40 },
+        "subjectId": { "type": "string", "maxLength": 128 },
+        "subjectName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "componentScores": { "type": "object", "description": "Map of assessment component label to numeric score (max 30 entries)." },
+        "bonus": { "type": "number" },
+        "totalScore": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "studentName", "subjectName", "componentScores", "totalScore", "updatedAt"]
     }
   },
   "firestore": {
@@ -180,6 +198,10 @@
     "/users/{uid}/history/{attemptId}": {
       "schema": { "$ref": "#/entities/ExamAttemptRecord" },
       "description": "Private completed exam attempt records."
+    },
+    "/users/{uid}/classScores/{scoreId}": {
+      "schema": { "$ref": "#/entities/ClassScoreRecord" },
+      "description": "Private imported classmate score entries for rank leaderboard comparisons."
     }
   }
 }

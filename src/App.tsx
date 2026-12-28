@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { AlertCircle, CheckCircle2, Cloud, Languages, Menu, Plus, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Cloud, Languages, Menu, Plus, RefreshCw, X } from 'lucide-react';
 import {
   ActiveExamSession,
+  ClassScoreRecord,
   CollegeGradingConfig,
   ExamAttemptRecord,
   ExamDefinition,
@@ -14,9 +15,6 @@ import {
   Subject,
   SubjectGradeConfig,
   SubjectTab,
-  SyncDiffReport,
-  SyncMeta,
-  SyncResolutionChoice,
   UserProfile,
   WorkspaceBackupEnvelope,
   WorkspaceState,
@@ -27,21 +25,14 @@ import {
   filterAndOrderQuestionIds,
   isActiveSessionValid,
 } from './utils/examEngine';
-import { createDefaultCollegeConfig, hasAnySubjectScore } from './utils/gradingEngine';
+import { hasAnySubjectScore } from './utils/gradingEngine';
+import { isAdminUser } from './utils/adminRole';
 import {
-  clearLocalWorkspaceStorage,
-  loadActiveSession,
-  loadAttemptHistory,
+  clearObsoleteLocalWorkspaceKeys,
   loadSidebarCollapsed,
-  loadSyncMeta,
   loadThemePreference,
-  loadWorkspace,
-  saveActiveSession,
-  saveAttemptHistory,
   saveSidebarCollapsed,
-  saveSyncMeta,
   saveThemePreference,
-  saveWorkspace,
 } from './utils/storage';
 import {
   addGrade,
@@ -77,36 +68,35 @@ import {
   upsertExamWithQuestions,
 } from './utils/workspaceStore';
 import {
-  applySyncResolution,
-  computeSyncDiff,
-  hasSyncChanges,
-} from './utils/syncDiff';
-import {
   auth,
   firebaseDiagnostics,
   formatAuthError,
   formatSyncError,
+  isFirebaseConfigured,
   signInWithGoogle,
   signOutUser,
   testConnection,
 } from './lib/firebase';
 import {
   CloudWorkspaceSnapshot,
+  clearCloudHistory,
   deleteCloudHierarchyIds,
   pullCloudWorkspace,
   pushCloudWorkspace,
   recordAttemptInCloud,
   resetCloudWorkspace,
 } from './lib/cloudService';
+import { AuthGate } from './components/AuthGate';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
 import { DashboardView } from './components/DashboardView';
+import { GradesView } from './components/GradesView';
+import { ClassView } from './components/ClassView';
 import { SubjectWorkspaceView } from './components/SubjectWorkspaceView';
 import { ExamSetupModal } from './components/ExamSetupModal';
 import { ExamRunner } from './components/ExamRunner';
 import { ResultsView } from './components/ResultsView';
 import { HistoryView } from './components/HistoryView';
 import { SettingsView } from './components/SettingsView';
-import { SyncConflictModal } from './components/SyncConflictModal';
 import { CollegeSettingsModal } from './components/CollegeSettingsModal';
 import {
   ConfirmModal,
@@ -120,35 +110,43 @@ export default function App() {
   const { lang, toggleLang, t } = useLanguage();
   const [theme, setTheme] = useState<'light' | 'dark'>(() => loadThemePreference());
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => loadSidebarCollapsed());
-  const [workspace, setWorkspace] = useState<WorkspaceState>(() => loadWorkspace());
+
+  // Online-only authoritative Cloud state (no localStorage workspace persistence)
+  const [workspace, setWorkspace] = useState<WorkspaceState>(() => createInitialWorkspace());
   const [view, setView] = useState<WorkspaceView>('dashboard');
   const [activeSubjectId, setActiveSubjectId] = useState<string | null>(null);
   const [subjectTab, setSubjectTab] = useState<SubjectTab>('exams');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [collegeSettingsOpen, setCollegeSettingsOpen] = useState(false);
 
-  const [activeSession, setActiveSession] = useState<ActiveExamSession | null>(() =>
-    loadActiveSession(),
-  );
-  const [history, setHistory] = useState<ExamAttemptRecord[]>(() => loadAttemptHistory());
+  const [activeSession, setActiveSession] = useState<ActiveExamSession | null>(null);
+  const [history, setHistory] = useState<ExamAttemptRecord[]>([]);
   const [selectedSetupExam, setSelectedSetupExam] = useState<ExamDefinition | null>(null);
   const [viewedAttempt, setViewedAttempt] = useState<ExamAttemptRecord | null>(null);
 
-  // Firebase Auth & Cloud Sync state
+  // Firebase Auth & Cloud Hydration state
+  const [authReady, setAuthReady] = useState(!isFirebaseConfigured);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [syncMeta, setSyncMeta] = useState<SyncMeta>(() => loadSyncMeta());
+  const [cloudHydrated, setCloudHydrated] = useState(false);
+  const [hydrateError, setHydrateError] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [isSigningIn, setIsSigningIn] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | undefined>(undefined);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isSavingCloud, setIsSavingCloud] = useState(false);
   const [syncNotice, setSyncNotice] = useState<{
     tone: 'info' | 'error';
     message: string;
     showDiagnosticsLink?: boolean;
+    canRetrySave?: boolean;
   } | null>(null);
-  const [pendingCloudSnapshot, setPendingCloudSnapshot] = useState<CloudWorkspaceSnapshot | null>(null);
-  const [pendingDiffReport, setPendingDiffReport] = useState<SyncDiffReport | null>(null);
-  const checkedOnLoginRef = useRef<string | null>(null);
+
+  const hydratedUidRef = useRef<string | null>(null);
+  const lastCloudSnapshotRef = useRef<CloudWorkspaceSnapshot | null>(null);
   const syncedHistoryIdsRef = useRef<Set<string>>(new Set());
   const lastSyncedDigestRef = useRef<string>('');
+  const [saveRetryTick, setSaveRetryTick] = useState(0);
 
   // Tree CRUD modal states
   const [textModal, setTextModal] = useState<
@@ -172,12 +170,15 @@ export default function App() {
     | null
   >(null);
 
-  // Startup Firestore connectivity probe
+  // Purge obsolete offline/local data keys once on mount + run connectivity check
   useEffect(() => {
-    void testConnection();
+    clearObsoleteLocalWorkspaceKeys();
+    if (isFirebaseConfigured) {
+      void testConnection();
+    }
   }, []);
 
-  // Sync Tailwind v4 class-based dark mode
+  // Sync Tailwind v4 class-based dark mode preference
   useEffect(() => {
     const root = document.documentElement;
     if (theme === 'dark') root.classList.add('dark');
@@ -185,26 +186,16 @@ export default function App() {
     saveThemePreference(theme);
   }, [theme]);
 
-  // Persist sidebar collapsed preference, workspace, session, history, and syncMeta locally
+  // Persist sidebar collapsed UI preference
   useEffect(() => {
     saveSidebarCollapsed(sidebarCollapsed);
   }, [sidebarCollapsed]);
 
-  useEffect(() => {
-    saveWorkspace(workspace);
-  }, [workspace]);
-
-  useEffect(() => {
-    saveActiveSession(activeSession);
-  }, [activeSession]);
-
-  useEffect(() => {
-    saveAttemptHistory(history);
-  }, [history]);
-
-  useEffect(() => {
-    saveSyncMeta(syncMeta);
-  }, [syncMeta]);
+  const computeSyncDigest = useCallback(
+    (ws: WorkspaceState, hist: ExamAttemptRecord[]) =>
+      JSON.stringify({ ws, histIds: hist.slice(0, 100).map((h) => h.id) }),
+    [],
+  );
 
   const authUserSummary = useMemo(() => {
     if (!firebaseUser) return null;
@@ -216,21 +207,37 @@ export default function App() {
     };
   }, [firebaseUser]);
 
-  const computeAutoSyncDigest = useCallback(
-    (ws: WorkspaceState, hist: ExamAttemptRecord[]) =>
-      JSON.stringify({ ws, histIds: hist.slice(0, 100).map((h) => h.id) }),
-    [],
-  );
+  const isAdmin = useMemo(() => isAdminUser(firebaseUser), [firebaseUser]);
 
-  const checkCloudSync = useCallback(
-    async (user: User, localWs: WorkspaceState, localHist: ExamAttemptRecord[]) => {
+  const resetInMemoryWorkspace = useCallback(() => {
+    setWorkspace(createInitialWorkspace());
+    setHistory([]);
+    setActiveSession(null);
+    setViewedAttempt(null);
+    setSelectedSetupExam(null);
+    setActiveSubjectId(null);
+    setProfile(null);
+    setCloudHydrated(false);
+    setHydrateError(null);
+    setLastSyncedAt(undefined);
+    setSyncNotice(null);
+    setView('dashboard');
+    hydratedUidRef.current = null;
+    lastCloudSnapshotRef.current = null;
+    syncedHistoryIdsRef.current = new Set();
+    lastSyncedDigestRef.current = '';
+  }, []);
+
+  const hydrateFromCloud = useCallback(
+    async (user: User, isManualRefresh = false) => {
       setIsSyncing(true);
-      setSyncNotice(null);
+      setHydrateError(null);
+      if (isManualRefresh) setSyncNotice(null);
       try {
         let snapshot = await pullCloudWorkspace(user.uid);
         syncedHistoryIdsRef.current = new Set(snapshot.history.map((h) => h.id));
 
-        // Automatically remove leftover empty legacy seeded Grade 1–4 & Sem 1–2 shells from Cloud
+        // Remove leftover empty legacy seeded Grade 1–4 & Sem 1–2 shells from Cloud
         const cloudPruned = pruneEmptyLegacySeededHierarchy(snapshot.workspace);
         if (
           cloudPruned.removedGradeIds.length > 0 ||
@@ -252,158 +259,155 @@ export default function App() {
           };
         }
 
-        const localPruned = pruneEmptyLegacySeededHierarchy(localWs);
-        const effectiveLocalWs = localPruned.ws;
-        if (
-          localPruned.removedGradeIds.length > 0 ||
-          localPruned.removedSemesterIds.length > 0
-        ) {
-          setWorkspace(effectiveLocalWs);
-        }
+        const activeProfile: UserProfile = snapshot.profile
+          ? {
+              ...snapshot.profile,
+              activeSemesterId: snapshot.workspace.activeSemesterId,
+            }
+          : {
+              uid: user.uid,
+              displayName: user.displayName ?? user.email?.split('@')[0] ?? 'Student',
+              photoURL: user.photoURL ?? undefined,
+              activeSemesterId: snapshot.workspace.activeSemesterId,
+              collegeConfig: snapshot.workspace.collegeConfig,
+              updatedAt: new Date().toISOString(),
+            };
 
-        if (snapshot.profile) {
-          setProfile({
-            ...snapshot.profile,
-            activeSemesterId: snapshot.workspace.activeSemesterId,
-          });
-        } else {
-          setProfile({
-            uid: user.uid,
-            displayName: user.displayName ?? 'Student',
-            photoURL: user.photoURL ?? undefined,
-            activeSemesterId: effectiveLocalWs.activeSemesterId,
-            collegeConfig: effectiveLocalWs.collegeConfig,
-            updatedAt: new Date().toISOString(),
-          });
-        }
+        lastCloudSnapshotRef.current = snapshot;
+        lastSyncedDigestRef.current = computeSyncDigest(snapshot.workspace, snapshot.history);
+        setProfile(activeProfile);
+        setWorkspace(snapshot.workspace);
+        setHistory(snapshot.history);
+        setLastSyncedAt(snapshot.profile?.lastSyncedAt ?? new Date().toISOString());
+        setCloudHydrated(true);
 
-        if (!snapshot.exists) {
-          const emptyWs: WorkspaceState = {
-            schemaVersion: 2,
-            collegeConfig: createDefaultCollegeConfig('1970-01-01T00:00:00.000Z'),
-            grades: [],
-            semesters: [],
-            subjects: [],
-            customQuestions: [],
-            customExams: [],
-          };
-          const diff = computeSyncDiff(effectiveLocalWs, localHist, emptyWs, []);
-          if (hasSyncChanges(diff)) {
-            setPendingCloudSnapshot(snapshot);
-            setPendingDiffReport(diff);
-          }
-          return;
-        }
-
-        const diff = computeSyncDiff(
-          effectiveLocalWs,
-          localHist,
-          snapshot.workspace,
-          snapshot.history,
-        );
-        if (hasSyncChanges(diff)) {
-          setPendingCloudSnapshot(snapshot);
-          setPendingDiffReport(diff);
-        } else {
-          const syncedAt = new Date().toISOString();
-          lastSyncedDigestRef.current = computeAutoSyncDigest(effectiveLocalWs, localHist);
-          setSyncMeta({ lastSyncedAt: syncedAt, lastSyncedUid: user.uid });
-          const removedSeedCount = cloudPruned.removedGradeIds.length;
-          const msg =
-            removedSeedCount > 0
-              ? `Removed ${removedSeedCount} empty legacy seeded ${removedSeedCount === 1 ? 'grade' : 'grades'} and synced with Cloud Firestore.`
-              : 'Already up to date with Cloud Firestore.';
+        if (isManualRefresh) {
+          const msg = t('cloudRefreshedMsg');
           setSyncNotice({ tone: 'info', message: msg });
           window.setTimeout(() => {
             setSyncNotice((prev) => (prev?.message === msg ? null : prev));
-          }, 4000);
+          }, 3000);
         }
       } catch (error) {
+        const message = formatSyncError(error);
+        if (!cloudHydrated || !isManualRefresh) {
+          setHydrateError(message);
+        }
         setSyncNotice({
           tone: 'error',
-          message: formatSyncError(error),
+          message,
           showDiagnosticsLink: true,
         });
       } finally {
         setIsSyncing(false);
       }
     },
-    [computeAutoSyncDigest],
+    [cloudHydrated, computeSyncDigest, t],
   );
 
   // Firebase Auth listener
   useEffect(() => {
     if (!auth) {
+      setAuthReady(true);
       setFirebaseUser(null);
-      setProfile(null);
-      checkedOnLoginRef.current = null;
-      syncedHistoryIdsRef.current = new Set();
-      lastSyncedDigestRef.current = '';
+      resetInMemoryWorkspace();
       return;
     }
     const unsub = onAuthStateChanged(auth, (user) => {
+      setAuthReady(true);
       setFirebaseUser(user);
       if (!user) {
-        setProfile(null);
-        checkedOnLoginRef.current = null;
-        syncedHistoryIdsRef.current = new Set();
-        lastSyncedDigestRef.current = '';
+        resetInMemoryWorkspace();
         return;
       }
-      if (checkedOnLoginRef.current !== user.uid) {
-        checkedOnLoginRef.current = user.uid;
-        syncedHistoryIdsRef.current = new Set();
-        lastSyncedDigestRef.current = '';
-        void checkCloudSync(user, loadWorkspace(), loadAttemptHistory());
+      setAuthError(null);
+      if (hydratedUidRef.current !== user.uid) {
+        hydratedUidRef.current = user.uid;
+        void hydrateFromCloud(user, false);
       }
     });
     return unsub;
-  }, [checkCloudSync]);
+  }, [hydrateFromCloud, resetInMemoryWorkspace]);
 
-  // Debounced auto-sync for signed-in users after initial conflict review finishes
+  const persistSnapshotToCloud = useCallback(
+    async (
+      targetWs: WorkspaceState,
+      targetHist: ExamAttemptRecord[],
+      userOverride?: User,
+      profileOverride?: UserProfile,
+    ): Promise<boolean> => {
+      const user = userOverride ?? firebaseUser;
+      const activeProfile = profileOverride ?? profile;
+      if (!user || !activeProfile) return false;
+
+      const digest = computeSyncDigest(targetWs, targetHist);
+      setIsSavingCloud(true);
+      try {
+        const ts = await pushCloudWorkspace(
+          user.uid,
+          {
+            displayName: activeProfile.displayName,
+            photoURL: activeProfile.photoURL,
+          },
+          targetWs,
+          targetHist,
+          lastCloudSnapshotRef.current,
+          syncedHistoryIdsRef.current,
+        );
+        lastSyncedDigestRef.current = digest;
+        for (const h of targetHist.slice(0, 100)) {
+          syncedHistoryIdsRef.current.add(h.id);
+        }
+        lastCloudSnapshotRef.current = {
+          exists: true,
+          profile: {
+            ...activeProfile,
+            activeSemesterId: targetWs.activeSemesterId,
+            collegeConfig: targetWs.collegeConfig,
+            lastSyncedAt: ts,
+            updatedAt: ts,
+          },
+          workspace: targetWs,
+          history: targetHist,
+        };
+        setLastSyncedAt(ts);
+        setSyncNotice((prev) => (prev?.canRetrySave ? null : prev));
+        return true;
+      } catch (error) {
+        setSyncNotice({
+          tone: 'error',
+          message: formatSyncError(error),
+          showDiagnosticsLink: true,
+          canRetrySave: true,
+        });
+        return false;
+      } finally {
+        setIsSavingCloud(false);
+      }
+    },
+    [firebaseUser, profile, computeSyncDigest],
+  );
+
+  // Debounced auto-save to Cloud Firestore whenever hydrated workspace changes
   useEffect(() => {
-    if (!firebaseUser || !profile || pendingDiffReport || isSyncing) return;
-    if (syncMeta.lastSyncedUid !== firebaseUser.uid) return;
-    const currentDigest = computeAutoSyncDigest(workspace, history);
+    if (!firebaseUser || !profile || !cloudHydrated || isSyncing) return;
+    const currentDigest = computeSyncDigest(workspace, history);
     if (currentDigest === lastSyncedDigestRef.current) return;
 
     const timer = window.setTimeout(() => {
-      void pushCloudWorkspace(
-        firebaseUser.uid,
-        {
-          displayName: profile.displayName,
-          photoURL: profile.photoURL,
-        },
-        workspace,
-        history,
-        undefined,
-        syncedHistoryIdsRef.current,
-      )
-        .then((ts) => {
-          lastSyncedDigestRef.current = currentDigest;
-          for (const h of history.slice(0, 100)) {
-            syncedHistoryIdsRef.current.add(h.id);
-          }
-          setSyncMeta({ lastSyncedAt: ts, lastSyncedUid: firebaseUser.uid });
-        })
-        .catch((error) => {
-          setSyncNotice({
-            tone: 'error',
-            message: formatSyncError(error),
-            showDiagnosticsLink: true,
-          });
-        });
-    }, 2500);
+      void persistSnapshotToCloud(workspace, history);
+    }, 1000);
     return () => window.clearTimeout(timer);
   }, [
     workspace,
+    history,
     firebaseUser,
     profile,
-    pendingDiffReport,
+    cloudHydrated,
     isSyncing,
-    history,
-    syncMeta.lastSyncedUid,
-    computeAutoSyncDigest,
+    saveRetryTick,
+    computeSyncDigest,
+    persistSnapshotToCloud,
   ]);
 
   const questionMap = useMemo(() => getAllQuestionsMap(workspace), [workspace]);
@@ -471,156 +475,125 @@ export default function App() {
   );
 
   const handleSignIn = useCallback(async () => {
+    setIsSigningIn(true);
+    setAuthError(null);
     setSyncNotice(null);
     try {
       await signInWithGoogle();
-      setSyncNotice(null);
     } catch (error) {
-      setSyncNotice({
-        tone: 'error',
-        message: formatAuthError(error),
-        showDiagnosticsLink: true,
-      });
+      setAuthError(formatAuthError(error));
+    } finally {
+      setIsSigningIn(false);
     }
   }, []);
 
   const handleSignOut = useCallback(async () => {
     await signOutUser();
-    setPendingCloudSnapshot(null);
-    setPendingDiffReport(null);
-    const msg = 'Signed out. Continuing locally in Guest Mode.';
-    setSyncNotice({ tone: 'info', message: msg });
-    window.setTimeout(() => {
-      setSyncNotice((prev) => (prev?.message === msg ? null : prev));
-    }, 3000);
-  }, []);
+    resetInMemoryWorkspace();
+  }, [resetInMemoryWorkspace]);
+
+  const handleReplaceClassScores = useCallback(
+    (nextScores: ClassScoreRecord[], notice?: string) => {
+      setWorkspace((ws) => ({
+        ...ws,
+        ...(nextScores.length > 0 ? { classScores: nextScores } : { classScores: undefined }),
+      }));
+      if (notice) {
+        setSyncNotice({ tone: 'info', message: notice });
+        window.setTimeout(() => {
+          setSyncNotice((prev) => (prev?.message === notice ? null : prev));
+        }, 4000);
+      }
+    },
+    [],
+  );
 
   const handleResetWorkspace = useCallback(async () => {
+    if (!firebaseUser) return;
     const freshWs = createInitialWorkspace();
-    clearLocalWorkspaceStorage();
-    setWorkspace(freshWs);
-    setHistory([]);
-    setActiveSession(null);
-    setViewedAttempt(null);
-    setSelectedSetupExam(null);
-    setActiveSubjectId(null);
-    setPendingCloudSnapshot(null);
-    setPendingDiffReport(null);
-    setView('dashboard');
-
-    if (firebaseUser) {
-      setIsSyncing(true);
-      try {
-        const activeProfile: UserProfile = profile ?? {
-          uid: firebaseUser.uid,
-          displayName: firebaseUser.displayName ?? 'Student',
-          photoURL: firebaseUser.photoURL ?? undefined,
-          updatedAt: new Date().toISOString(),
-        };
-        const syncedAt = await resetCloudWorkspace(
-          firebaseUser.uid,
-          { displayName: activeProfile.displayName, photoURL: activeProfile.photoURL },
-          freshWs,
-        );
-        syncedHistoryIdsRef.current = new Set();
-        lastSyncedDigestRef.current = computeAutoSyncDigest(freshWs, []);
-        setProfile({
+    clearObsoleteLocalWorkspaceKeys();
+    setIsSyncing(true);
+    try {
+      const activeProfile: UserProfile = profile ?? {
+        uid: firebaseUser.uid,
+        displayName: firebaseUser.displayName ?? 'Student',
+        photoURL: firebaseUser.photoURL ?? undefined,
+        updatedAt: new Date().toISOString(),
+      };
+      const syncedAt = await resetCloudWorkspace(
+        firebaseUser.uid,
+        { displayName: activeProfile.displayName, photoURL: activeProfile.photoURL },
+        freshWs,
+      );
+      syncedHistoryIdsRef.current = new Set();
+      lastSyncedDigestRef.current = computeSyncDigest(freshWs, []);
+      lastCloudSnapshotRef.current = {
+        exists: true,
+        profile: {
           ...activeProfile,
           activeSemesterId: undefined,
           collegeConfig: freshWs.collegeConfig,
           lastSyncedAt: syncedAt,
           updatedAt: syncedAt,
-        });
-        setSyncMeta({ lastSyncedAt: syncedAt, lastSyncedUid: firebaseUser.uid });
-        const msg = 'Workspace cleared locally and in Cloud Firestore.';
-        setSyncNotice({ tone: 'info', message: msg });
-        window.setTimeout(() => {
-          setSyncNotice((prev) => (prev?.message === msg ? null : prev));
-        }, 4000);
-      } catch (error) {
-        setSyncNotice({
-          tone: 'error',
-          message: formatSyncError(error),
-          showDiagnosticsLink: true,
-        });
-      } finally {
-        setIsSyncing(false);
-      }
-    } else {
-      const msg = 'Local workspace cleared to start fresh.';
+        },
+        workspace: freshWs,
+        history: [],
+      };
+      setWorkspace(freshWs);
+      setHistory([]);
+      setActiveSession(null);
+      setViewedAttempt(null);
+      setSelectedSetupExam(null);
+      setActiveSubjectId(null);
+      setView('dashboard');
+      setProfile({
+        ...activeProfile,
+        activeSemesterId: undefined,
+        collegeConfig: freshWs.collegeConfig,
+        lastSyncedAt: syncedAt,
+        updatedAt: syncedAt,
+      });
+      setLastSyncedAt(syncedAt);
+      const msg = t('workspaceResetCloudDone');
       setSyncNotice({ tone: 'info', message: msg });
       window.setTimeout(() => {
         setSyncNotice((prev) => (prev?.message === msg ? null : prev));
-      }, 3000);
+      }, 4000);
+    } catch (error) {
+      setSyncNotice({
+        tone: 'error',
+        message: formatSyncError(error),
+        showDiagnosticsLink: true,
+      });
+    } finally {
+      setIsSyncing(false);
     }
-  }, [firebaseUser, profile, computeAutoSyncDigest]);
+  }, [firebaseUser, profile, computeSyncDigest, t]);
 
-  const handleConfirmSync = useCallback(
-    async (choices: Record<string, SyncResolutionChoice>, defaultChoice: SyncResolutionChoice) => {
-      if (!firebaseUser || !pendingCloudSnapshot) return;
-      setIsSyncing(true);
-      try {
-        const resolved = applySyncResolution(
-          workspace,
-          history,
-          pendingCloudSnapshot.workspace,
-          pendingCloudSnapshot.history,
-          choices,
-          defaultChoice,
-        );
-        const activeProfile: UserProfile = profile ?? {
-          uid: firebaseUser.uid,
-          displayName: firebaseUser.displayName ?? 'Student',
-          photoURL: firebaseUser.photoURL ?? undefined,
-          updatedAt: new Date().toISOString(),
+  const handleClearHistory = useCallback(async () => {
+    if (!firebaseUser) return;
+    setIsSavingCloud(true);
+    try {
+      await clearCloudHistory(firebaseUser.uid);
+      syncedHistoryIdsRef.current = new Set();
+      setHistory([]);
+      lastSyncedDigestRef.current = computeSyncDigest(workspace, []);
+      if (lastCloudSnapshotRef.current) {
+        lastCloudSnapshotRef.current = {
+          ...lastCloudSnapshotRef.current,
+          history: [],
         };
-
-        const syncedAt = await pushCloudWorkspace(
-          firebaseUser.uid,
-          {
-            displayName: activeProfile.displayName,
-            photoURL: activeProfile.photoURL,
-          },
-          resolved.workspace,
-          resolved.history,
-          pendingCloudSnapshot,
-          syncedHistoryIdsRef.current,
-        );
-
-        for (const h of resolved.history.slice(0, 100)) {
-          syncedHistoryIdsRef.current.add(h.id);
-        }
-        lastSyncedDigestRef.current = computeAutoSyncDigest(resolved.workspace, resolved.history);
-
-        setWorkspace(resolved.workspace);
-        setHistory(resolved.history);
-        setProfile({
-          ...activeProfile,
-          activeSemesterId: resolved.workspace.activeSemesterId,
-          collegeConfig: resolved.workspace.collegeConfig,
-          lastSyncedAt: syncedAt,
-          updatedAt: syncedAt,
-        });
-        setSyncMeta({ lastSyncedAt: syncedAt, lastSyncedUid: firebaseUser.uid });
-        setPendingDiffReport(null);
-        setPendingCloudSnapshot(null);
-        const msg = 'Cloud Firestore sync complete.';
-        setSyncNotice({ tone: 'info', message: msg });
-        window.setTimeout(() => {
-          setSyncNotice((prev) => (prev?.message === msg ? null : prev));
-        }, 3000);
-      } catch (error) {
-        setSyncNotice({
-          tone: 'error',
-          message: formatSyncError(error),
-          showDiagnosticsLink: true,
-        });
-      } finally {
-        setIsSyncing(false);
       }
-    },
-    [firebaseUser, pendingCloudSnapshot, workspace, history, profile, computeAutoSyncDigest],
-  );
+    } catch (error) {
+      setSyncNotice({
+        tone: 'error',
+        message: formatSyncError(error),
+        showDiagnosticsLink: true,
+      });
+    } finally {
+      setIsSavingCloud(false);
+    }
+  }, [firebaseUser, workspace, computeSyncDigest]);
 
   const handleSaveCollegeConfig = useCallback(
     (nextConfig: CollegeGradingConfig, applyToUngraded: boolean) => {
@@ -715,12 +688,23 @@ export default function App() {
 
       if (firebaseUser) {
         syncedHistoryIdsRef.current.add(record.id);
-        void recordAttemptInCloud(firebaseUser.uid, record).catch(() => {
-          syncedHistoryIdsRef.current.delete(record.id);
-        });
+        void recordAttemptInCloud(firebaseUser.uid, record)
+          .then(() => {
+            lastSyncedDigestRef.current = computeSyncDigest(workspace, nextHistory);
+            setLastSyncedAt(new Date().toISOString());
+          })
+          .catch((error) => {
+            syncedHistoryIdsRef.current.delete(record.id);
+            setSyncNotice({
+              tone: 'error',
+              message: formatSyncError(error),
+              showDiagnosticsLink: true,
+              canRetrySave: true,
+            });
+          });
       }
     },
-    [navigateTo, questionMap, history, firebaseUser],
+    [navigateTo, questionMap, history, firebaseUser, workspace, computeSyncDigest],
   );
 
   const handleRetakeMissed = useCallback(
@@ -753,7 +737,9 @@ export default function App() {
   );
 
   const breadcrumbText = useMemo(() => {
-    if (view === 'dashboard') return t('navGradeStatus');
+    if (view === 'dashboard') return t('navHome');
+    if (view === 'grades') return t('navGrades');
+    if (view === 'class') return t('navClass');
     if (view === 'history') return t('navAttemptHistory');
     if (view === 'settings') return t('navSettings');
     if (view === 'runner' && activeSession)
@@ -781,6 +767,66 @@ export default function App() {
       cwMax: cwSum,
     });
   }, [workspace.collegeConfig, t]);
+
+  // ---------- Strict Online-Only Gates ----------
+
+  if (!isFirebaseConfigured) {
+    return (
+      <AuthGate
+        mode="missing-config"
+        theme={theme}
+        diagnostics={firebaseDiagnostics}
+        authError={null}
+        isSigningIn={false}
+        onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+        onSignIn={() => {}}
+      />
+    );
+  }
+
+  if (!authReady) {
+    return (
+      <AuthGate
+        mode="hydrating"
+        theme={theme}
+        diagnostics={firebaseDiagnostics}
+        authError={null}
+        isSigningIn={false}
+        onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+        onSignIn={() => {}}
+      />
+    );
+  }
+
+  if (!firebaseUser || !authUserSummary) {
+    return (
+      <AuthGate
+        mode="sign-in"
+        theme={theme}
+        diagnostics={firebaseDiagnostics}
+        authError={authError}
+        isSigningIn={isSigningIn}
+        onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+        onSignIn={() => void handleSignIn()}
+      />
+    );
+  }
+
+  if (!cloudHydrated) {
+    return (
+      <AuthGate
+        mode="hydrating"
+        theme={theme}
+        diagnostics={firebaseDiagnostics}
+        authError={hydrateError}
+        isSigningIn={false}
+        onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+        onSignIn={() => {}}
+        onRetryHydrate={() => void hydrateFromCloud(firebaseUser, false)}
+        onSignOut={() => void handleSignOut()}
+      />
+    );
+  }
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
@@ -844,18 +890,20 @@ export default function App() {
               <span dir="ltr">{t('shortLangToggle')}</span>
             </button>
 
-            {firebaseUser && (
-              <button
-                type="button"
-                onClick={() => void checkCloudSync(firebaseUser, workspace, history)}
-                disabled={isSyncing}
-                title={t('checkCloudSyncTitle')}
-                className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 sm:inline-flex dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-              >
+            <button
+              type="button"
+              onClick={() => void hydrateFromCloud(firebaseUser, true)}
+              disabled={isSyncing || isSavingCloud}
+              title={t('refreshFromCloud')}
+              className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-60 sm:inline-flex dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            >
+              {isSyncing || isSavingCloud ? (
+                <RefreshCw className="h-3.5 w-3.5 animate-spin text-blue-600 dark:text-blue-400" aria-hidden="true" />
+              ) : (
                 <Cloud className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                {isSyncing ? t('syncing') : t('cloud')}
-              </button>
-            )}
+              )}
+              {isSavingCloud ? t('savingToCloud') : isSyncing ? t('syncing') : t('cloud')}
+            </button>
 
             {view === 'runner' ? (
               <button
@@ -905,15 +953,30 @@ export default function App() {
                 <p className="min-w-0 break-words">{syncNotice.message}</p>
               </div>
               <div className="flex shrink-0 items-center justify-end gap-2">
-                {syncNotice.tone === 'error' && syncNotice.showDiagnosticsLink && view !== 'settings' && (
+                {syncNotice.tone === 'error' && syncNotice.canRetrySave && (
                   <button
                     type="button"
-                    onClick={() => navigateTo('settings')}
-                    className="whitespace-nowrap rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100 dark:border-red-800 dark:bg-slate-900 dark:text-red-200 dark:hover:bg-red-950"
+                    onClick={() => {
+                      setSyncNotice(null);
+                      setSaveRetryTick((tick) => tick + 1);
+                    }}
+                    className="whitespace-nowrap rounded-lg bg-red-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-800 dark:bg-red-600"
                   >
-                    {t('openDiagnostics')}
+                    {t('retry')}
                   </button>
                 )}
+                {isAdmin &&
+                  syncNotice.tone === 'error' &&
+                  syncNotice.showDiagnosticsLink &&
+                  view !== 'settings' && (
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('settings')}
+                      className="whitespace-nowrap rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100 dark:border-red-800 dark:bg-slate-900 dark:text-red-200 dark:hover:bg-red-950"
+                    >
+                      {t('openDiagnostics')}
+                    </button>
+                  )}
                 <button
                   type="button"
                   onClick={() => setSyncNotice(null)}
@@ -936,14 +999,34 @@ export default function App() {
             <DashboardView
               workspace={workspace}
               activeSession={activeSession}
-              onSelectActiveSemester={(semId) => setWorkspace((ws) => setActiveSemester(ws, semId))}
-              onOpenCollegeSettings={() => setCollegeSettingsOpen(true)}
-              onOpenSubject={(id, tab) => openSubject(id, tab ?? 'grades')}
+              onOpenSubject={(id, tab) => openSubject(id, tab ?? 'exams')}
               onAddGrade={() => setTextModal({ kind: 'add-grade' })}
               onAddSemester={(gradeId) => setTextModal({ kind: 'add-semester', gradeId })}
               onAddSubject={(semId) => triggerQuickAddSubject(semId)}
               onResumeSession={() => navigateTo('runner')}
               onDiscardSession={() => setActiveSession(null)}
+            />
+          )}
+
+          {view === 'grades' && (
+            <GradesView
+              workspace={workspace}
+              onSelectActiveSemester={(semId) => setWorkspace((ws) => setActiveSemester(ws, semId))}
+              onOpenCollegeSettings={() => setCollegeSettingsOpen(true)}
+              onAddGrade={() => setTextModal({ kind: 'add-grade' })}
+              onAddSemester={(gradeId) => setTextModal({ kind: 'add-semester', gradeId })}
+              onAddSubject={(semId) => triggerQuickAddSubject(semId)}
+              onOpenSubject={(id, tab) => openSubject(id, tab ?? 'grades')}
+              onUpdateGradeConfig={handleUpdateSubjectGradeConfig}
+              onResetSubjectGrade={handleResetSubjectGradeToCollege}
+            />
+          )}
+
+          {view === 'class' && (
+            <ClassView
+              workspace={workspace}
+              selfDisplayName={authUserSummary.displayName}
+              onReplaceClassScores={handleReplaceClassScores}
             />
           )}
 
@@ -985,7 +1068,7 @@ export default function App() {
                 setViewedAttempt(att);
                 navigateTo('results');
               }}
-              onClearHistory={() => setHistory([])}
+              onClearHistory={() => void handleClearHistory()}
               onBrowseExams={() => navigateTo('dashboard')}
             />
           )}
@@ -996,15 +1079,13 @@ export default function App() {
               history={history}
               theme={theme}
               authUser={authUserSummary}
-              lastSyncedAt={syncMeta.lastSyncedAt}
-              isSyncing={isSyncing}
+              isAdmin={isAdmin}
+              lastSyncedAt={lastSyncedAt}
+              isSyncing={isSyncing || isSavingCloud}
               diagnostics={firebaseDiagnostics}
               onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
-              onSignIn={() => void handleSignIn()}
               onSignOut={() => void handleSignOut()}
-              onCheckSync={() => {
-                if (firebaseUser) void checkCloudSync(firebaseUser, workspace, history);
-              }}
+              onRefreshFromCloud={() => void hydrateFromCloud(firebaseUser, true)}
               onSaveCollegeConfig={handleSaveCollegeConfig}
               onApplyBackup={(envelope: WorkspaceBackupEnvelope, mode) => {
                 const applied = applyBackup(workspace, history, envelope, mode);
@@ -1066,18 +1147,6 @@ export default function App() {
           questionMap={questionMap}
           onClose={() => setSelectedSetupExam(null)}
           onStart={(opts) => handleStartExam(selectedSetupExam, opts)}
-        />
-      )}
-
-      {pendingDiffReport && (
-        <SyncConflictModal
-          report={pendingDiffReport}
-          isSyncing={isSyncing}
-          onCancel={() => {
-            setPendingDiffReport(null);
-            setPendingCloudSnapshot(null);
-          }}
-          onConfirm={(choices, defaultChoice) => void handleConfirmSync(choices, defaultChoice)}
         />
       )}
 

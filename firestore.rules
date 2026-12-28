@@ -286,6 +286,32 @@ service cloud.firestore {
         && data.summary is map;
     }
 
+    function isValidClassScore(data, uid) {
+      return data.keys().hasAll(['id', 'ownerUid', 'studentName', 'subjectName', 'componentScores', 'totalScore', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'studentName',
+          'studentCode',
+          'subjectId',
+          'subjectName',
+          'componentScores',
+          'bonus',
+          'totalScore',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.ownerUid == uid
+        && isStringInRange(data.studentName, 1, 120)
+        && isOptionalString(data, 'studentCode', 40)
+        && isOptionalString(data, 'subjectId', 128)
+        && isStringInRange(data.subjectName, 1, 160)
+        && data.componentScores is map && data.componentScores.size() <= 30
+        && isOptionalNumber(data, 'bonus', 0, 500)
+        && data.totalScore is number && data.totalScore >= 0 && data.totalScore <= 5000
+        && isStringInRange(data.updatedAt, 10, 40);
+    }
+
     // ---------- Strictly Private User Workspace ----------
     match /users/{uid} {
       allow get: if isValidId(uid) && isOwner(uid);
@@ -377,6 +403,26 @@ service cloud.firestore {
         allow create: if isValidId(attemptId) && isVerified() && isOwner(uid) && isValidAttempt(incoming(), uid) && incoming().id == attemptId;
         allow update: if false; // Attempt history records are immutable snapshots
         allow delete: if isValidId(attemptId) && isVerified() && isOwner(uid);
+      }
+
+      match /classScores/{scoreId} {
+        allow list: if isOwner(uid);
+        allow get: if isValidId(scoreId) && isOwner(uid);
+        allow create: if isValidId(scoreId) && isVerified() && isOwner(uid) && isValidClassScore(incoming(), uid) && incoming().id == scoreId;
+        allow update: if isValidId(scoreId) && isVerified() && isOwner(uid) && isValidClassScore(incoming(), uid)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'studentName',
+            'studentCode',
+            'subjectId',
+            'subjectName',
+            'componentScores',
+            'bonus',
+            'totalScore',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(scoreId) && isVerified() && isOwner(uid);
       }
     }
   }

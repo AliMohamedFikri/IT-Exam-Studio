@@ -116,7 +116,9 @@ export function SubjectWorkspaceView({
     }
   }
 
-  const chapterExams = subjectExams.filter((e) => e.kind === 'chapter');
+  const chapterExams = subjectExams
+    .filter((e) => e.kind === 'chapter')
+    .sort((a, b) => (a.chapter ?? 999) - (b.chapter ?? 999));
   const finalExams = subjectExams.filter((e) => e.kind === 'final');
   const customExams = subjectExams.filter((e) => e.kind === 'custom');
 

@@ -697,6 +697,45 @@ export function normalizeWorkspaceState(
       )
     : [];
 
+  const cleanClassScores = Array.isArray(raw.classScores)
+    ? raw.classScores
+        .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
+        .slice(0, 1000)
+        .map((entry) => {
+          const componentScores: Record<string, number> = {};
+          if (entry.componentScores && typeof entry.componentScores === 'object' && !Array.isArray(entry.componentScores)) {
+            for (const [key, val] of Object.entries(entry.componentScores as Record<string, unknown>).slice(0, 30)) {
+              const cleanKey = String(key).trim().slice(0, 80);
+              const num = Number(val);
+              if (cleanKey && Number.isFinite(num)) {
+                componentScores[cleanKey] = Math.round(Math.max(0, Math.min(2000, num)) * 100) / 100;
+              }
+            }
+          }
+          const bonusNum = typeof entry.bonus === 'number' && Number.isFinite(entry.bonus)
+            ? Math.round(Math.max(0, Math.min(500, entry.bonus)) * 100) / 100
+            : undefined;
+          const totalNum = typeof entry.totalScore === 'number' && Number.isFinite(entry.totalScore)
+            ? Math.round(Math.max(0, Math.min(5000, entry.totalScore)) * 100) / 100
+            : Object.values(componentScores).reduce((s, n) => s + n, 0) + (bonusNum ?? 0);
+          return {
+            id: String(entry.id ?? makeId('cls')),
+            studentName: String(entry.studentName ?? 'Student').trim().slice(0, 120) || 'Student',
+            ...(typeof entry.studentCode === 'string' && entry.studentCode.trim()
+              ? { studentCode: entry.studentCode.trim().slice(0, 40) }
+              : {}),
+            ...(typeof entry.subjectId === 'string' && entry.subjectId.trim()
+              ? { subjectId: entry.subjectId.trim() }
+              : {}),
+            subjectName: String(entry.subjectName ?? 'Subject').trim().slice(0, 160) || 'Subject',
+            componentScores,
+            ...(bonusNum !== undefined ? { bonus: bonusNum } : {}),
+            totalScore: totalNum,
+            updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : new Date().toISOString(),
+          };
+        })
+    : [];
+
   const rawActiveSem = typeof raw.activeSemesterId === 'string' ? raw.activeSemesterId : undefined;
   const activeSemesterId =
     rawActiveSem && semesters.some((s) => s.id === rawActiveSem)
@@ -712,6 +751,7 @@ export function normalizeWorkspaceState(
     subjects,
     customQuestions: cleanQuestions,
     customExams: cleanExams,
+    ...(cleanClassScores.length > 0 ? { classScores: cleanClassScores } : {}),
   };
 }
 
@@ -818,6 +858,7 @@ export function applyBackup(
 
   const inc = envelope.workspace;
   const mergedSemesters = mergeById(currentWorkspace.semesters, inc.semesters);
+  const mergedClassScores = mergeById(currentWorkspace.classScores ?? [], inc.classScores ?? []);
   const mergedWorkspace: WorkspaceState = {
     schemaVersion: 2,
     activeSemesterId:
@@ -828,6 +869,7 @@ export function applyBackup(
     subjects: mergeById(currentWorkspace.subjects, inc.subjects),
     customQuestions: mergeById(currentWorkspace.customQuestions, inc.customQuestions),
     customExams: mergeById(currentWorkspace.customExams, inc.customExams),
+    ...(mergedClassScores.length > 0 ? { classScores: mergedClassScores } : {}),
   };
 
   const mergedHistory = mergeById(currentHistory, envelope.history)

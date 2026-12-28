@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ExamAttemptRecord } from '../types/exam';
 import {
+  boundedOptionalChapter,
   buildCloudAttemptPayload,
   buildCloudProfilePayload,
   sanitizeCollegeConfig,
@@ -165,4 +166,22 @@ test('buildCloudAttemptPayload sanitizes enums, integer bounds, list sizes, and 
   assert.equal(payload.durationSeconds, 86400);
   assert.equal(payload.questionIds.length, 300);
   assert.equal(payload.flaggedIds.length, 300);
+});
+
+test('boundedOptionalChapter and buildCloudAttemptPayload preserve decimal chapters like 2.1 and 3.1', () => {
+  assert.equal(boundedOptionalChapter(1), 1);
+  assert.equal(boundedOptionalChapter(2.1), 2.1);
+  assert.equal(boundedOptionalChapter(3.1), 3.1);
+  assert.equal(boundedOptionalChapter(0.9), undefined);
+  assert.equal(boundedOptionalChapter(50.1), undefined);
+  assert.equal(boundedOptionalChapter(NaN), undefined);
+
+  const attempt21 = makeAttempt({ chapter: 2.1, examId: 'exam-nw-ch2-1' });
+  const payload21 = buildCloudAttemptPayload('uid-1', attempt21, '2026-12-28T12:00:00.000Z');
+  assert.equal(payload21.chapter, 2.1);
+
+  const attempt31 = makeAttempt({ chapter: 3.1, examId: 'exam-nw-ch3-1', finalIndex: 2.6 as unknown as ExamAttemptRecord['finalIndex'] });
+  const payload31 = buildCloudAttemptPayload('uid-1', attempt31, '2026-12-28T12:00:00.000Z');
+  assert.equal(payload31.chapter, 3.1);
+  assert.equal(payload31.finalIndex, 3);
 });

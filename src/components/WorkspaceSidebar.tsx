@@ -6,9 +6,10 @@ import {
   ChevronDown,
   ChevronRight,
   FolderPlus,
+  GraduationCap,
   History,
+  Home,
   Languages,
-  LayoutDashboard,
   LogIn,
   Moon,
   MoreHorizontal,
@@ -21,6 +22,7 @@ import {
   Star,
   Sun,
   Trash2,
+  Trophy,
   X,
 } from 'lucide-react';
 import { Grade, Semester, Subject, WorkspaceState, WorkspaceView } from '../types/exam';
@@ -167,7 +169,9 @@ export function WorkspaceSidebar({
   };
 
   const navItems = [
-    { id: 'dashboard', label: t('navGradeStatus'), icon: LayoutDashboard },
+    { id: 'dashboard', label: t('navHome'), icon: Home },
+    { id: 'grades', label: t('navGrades'), icon: GraduationCap },
+    { id: 'class', label: t('navClass'), icon: Trophy },
     { id: 'history', label: t('navAttemptHistory'), icon: History },
     { id: 'settings', label: t('navSettings'), icon: Settings },
   ] as const;

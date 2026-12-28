@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Minus,
   Plus,
@@ -10,6 +12,8 @@ import {
 import {
   Grade,
   Semester,
+  Subject,
+  SubjectGradeConfig,
   WorkspaceState,
 } from '../types/exam';
 import {
@@ -23,6 +27,7 @@ import {
   getSubjectsBySemester,
   resolveActiveSemester,
 } from '../utils/workspaceStore';
+import { SubjectGradeEditor } from './SubjectGradeEditor';
 import { useLanguage } from '../i18n/LanguageContext';
 
 interface GradeStatusSectionProps {
@@ -33,6 +38,14 @@ interface GradeStatusSectionProps {
   onAddSemester: (gradeId: string) => void;
   onAddSubject: (semesterId: string) => void;
   onOpenSubject: (subjectId: string, tab?: 'grades' | 'exams') => void;
+  onUpdateGradeConfig?: (
+    subjectId: string,
+    updater: (prev: SubjectGradeConfig, subject: Subject) => {
+      gradeConfig: SubjectGradeConfig;
+      creditHours?: number;
+    },
+  ) => void;
+  onResetSubjectGrade?: (subjectId: string) => void;
 }
 
 export function GradeStatusSection({
@@ -43,8 +56,11 @@ export function GradeStatusSection({
   onAddSemester,
   onAddSubject,
   onOpenSubject,
+  onUpdateGradeConfig,
+  onResetSubjectGrade,
 }: GradeStatusSectionProps) {
   const { t } = useLanguage();
+  const [expandedSubjectId, setExpandedSubjectId] = useState<string | null>(null);
   const grades: Grade[] = getSortedGrades(workspace);
   const gradeMap = new Map(grades.map((g) => [g.id, g]));
   const semesters: Semester[] = getSortedSemesters(workspace);
@@ -126,7 +142,7 @@ export function GradeStatusSection({
             id="grade-status-heading"
             className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-100"
           >
-            {t('gradeStatusTitle')}
+            {t('navGrades')}
           </h1>
         </div>
 
@@ -350,113 +366,146 @@ export function GradeStatusSection({
               const subExams = getSubjectExams(workspace, subject.id);
               const barPercent = stats.hasAnyScore ? Math.min(100, Math.max(0, stats.effectivePercent)) : 0;
 
+              const isExpanded = expandedSubjectId === subject.id;
+
               return (
-                <div
-                  key={subject.id}
-                  className="grid grid-cols-1 items-center gap-3 px-4 py-3.5 transition-colors hover:bg-slate-50/70 sm:px-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(180px,1fr)_auto] lg:gap-6 dark:hover:bg-slate-800/30"
-                >
-                  {/* Column 1: Subject Title & Unboxed Metadata */}
-                  <div className="min-w-0 space-y-0.5">
-                    <button
-                      type="button"
-                      onClick={() => onOpenSubject(subject.id, 'grades')}
-                      className="block max-w-full truncate text-start text-sm font-semibold text-slate-900 transition-colors hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 sm:text-[15px] dark:text-slate-100 dark:hover:text-blue-400"
-                    >
-                      {subject.name}
-                    </button>
-                    <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500 tabular-nums dark:text-slate-400">
-                      {subject.code && <span dir="ltr" className="font-mono">{subject.code}</span>}
-                      {subject.code && <span aria-hidden="true">·</span>}
-                      <span className="font-mono">
-                        {stats.creditHours} {t('cr')}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        {subExams.length} {subExams.length === 1 ? t('examSingular') : t('examPlural')}
-                      </span>
-                    </p>
-                  </div>
-
-                  {/* Column 2: Thin Progress Bar & Compact Score Breakdown */}
-                  <div className="min-w-0 space-y-1.5">
-                    <div
-                      className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800"
-                      role="progressbar"
-                      aria-label={t('scoreProgressAria', { name: subject.name })}
-                      aria-valuenow={Math.round(barPercent)}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                    >
-                      <div
-                        className={`h-full rounded-full transition-all duration-200 ${getProgressColor(stats.status)}`}
-                        style={{ width: `${barPercent}%` }}
-                      />
+                <div key={subject.id}>
+                  <div
+                    className="grid grid-cols-1 items-center gap-3 px-4 py-3.5 transition-colors hover:bg-slate-50/70 sm:px-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(180px,1fr)_auto] lg:gap-6 dark:hover:bg-slate-800/30"
+                  >
+                    {/* Column 1: Subject Title & Unboxed Metadata */}
+                    <div className="min-w-0 space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateGradeConfig
+                            ? setExpandedSubjectId(isExpanded ? null : subject.id)
+                            : onOpenSubject(subject.id, 'grades')
+                        }
+                        className="block max-w-full truncate text-start text-sm font-semibold text-slate-900 transition-colors hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 sm:text-[15px] dark:text-slate-100 dark:hover:text-blue-400"
+                      >
+                        {subject.name}
+                      </button>
+                      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500 tabular-nums dark:text-slate-400">
+                        {subject.code && <span dir="ltr" className="font-mono">{subject.code}</span>}
+                        {subject.code && <span aria-hidden="true">·</span>}
+                        <span className="font-mono">
+                          {stats.creditHours} {t('cr')}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {subExams.length} {subExams.length === 1 ? t('examSingular') : t('examPlural')}
+                        </span>
+                      </p>
                     </div>
-                    <p className="truncate font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                      {stats.hasAnyScore ? (
-                        <>
-                          {t('cwShort', {
-                            earned: stats.courseworkEarned,
-                            max: stats.courseworkMax,
-                          })}
-                          {stats.courseworkBonusApplied > 0
-                            ? t('cwBonusInline', { bonus: stats.courseworkBonusApplied })
-                            : ''}
-                          {' · '}
-                          {t('finalShort', {
-                            earned: stats.finalEarned ?? '—',
-                            max: stats.finalMax,
-                          })}
-                        </>
-                      ) : (
-                        t('awaitingScores')
-                      )}
-                    </p>
-                  </div>
 
-                  {/* Column 3: Total / GPA, Status, and Actions */}
-                  <div className="flex flex-wrap items-center justify-between gap-4 lg:justify-end">
-                    <div className="flex items-center gap-4 tabular-nums">
-                      <div className="min-w-[92px] text-start lg:text-end">
-                        <p className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
-                          <span dir="ltr">
-                            {stats.hasAnyScore ? `${stats.totalEarned} / ${stats.displayMax}` : `— / ${stats.totalMax}`}
-                          </span>
-                        </p>
-                        <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                          {stats.hasAnyScore ? (
+                    {/* Column 2: Thin Progress Bar & Compact Score Breakdown */}
+                    <div className="min-w-0 space-y-1.5">
+                      <div
+                        className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800"
+                        role="progressbar"
+                        aria-label={t('scoreProgressAria', { name: subject.name })}
+                        aria-valuenow={Math.round(barPercent)}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                      >
+                        <div
+                          className={`h-full rounded-full transition-all duration-200 ${getProgressColor(stats.status)}`}
+                          style={{ width: `${barPercent}%` }}
+                        />
+                      </div>
+                      <p className="truncate font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                        {stats.hasAnyScore ? (
+                          <>
+                            {t('cwShort', {
+                              earned: stats.courseworkEarned,
+                              max: stats.courseworkMax,
+                            })}
+                            {stats.courseworkBonusApplied > 0
+                              ? t('cwBonusInline', { bonus: stats.courseworkBonusApplied })
+                              : ''}
+                            {' · '}
+                            {t('finalShort', {
+                              earned: stats.finalEarned ?? '—',
+                              max: stats.finalMax,
+                            })}
+                          </>
+                        ) : (
+                          t('awaitingScores')
+                        )}
+                      </p>
+                    </div>
+
+                    {/* Column 3: Total / GPA, Status, and Actions */}
+                    <div className="flex flex-wrap items-center justify-between gap-4 lg:justify-end">
+                      <div className="flex items-center gap-4 tabular-nums">
+                        <div className="min-w-[92px] text-start lg:text-end">
+                          <p className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
                             <span dir="ltr">
-                              {stats.effectivePercent}% · {stats.letterGrade} ({stats.gpaPoints?.toFixed(2)})
+                              {stats.hasAnyScore ? `${stats.totalEarned} / ${stats.displayMax}` : `— / ${stats.totalMax}`}
                             </span>
-                          ) : (
-                            t('notGraded')
-                          )}
-                        </p>
+                          </p>
+                          <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                            {stats.hasAnyScore ? (
+                              <span dir="ltr">
+                                {stats.effectivePercent}% · {stats.letterGrade} ({stats.gpaPoints?.toFixed(2)})
+                              </span>
+                            ) : (
+                              t('notGraded')
+                            )}
+                          </p>
+                        </div>
+
+                        <div className="w-[96px]">{renderStatusLabel(stats.status)}</div>
                       </div>
 
-                      <div className="w-[96px]">{renderStatusLabel(stats.status)}</div>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onOpenSubject(subject.id, 'grades')}
-                        aria-label={t('openGradesAria', { name: subject.name })}
-                        className="whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
-                      >
-                        {t('gradesBtn')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenSubject(subject.id, 'exams')}
-                        aria-label={t('openExamsAria', { name: subject.name })}
-                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/40"
-                      >
-                        {t('examsBtn')}
-                        <ArrowRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
-                      </button>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {onUpdateGradeConfig ? (
+                          <button
+                            type="button"
+                            onClick={() => setExpandedSubjectId(isExpanded ? null : subject.id)}
+                            aria-expanded={isExpanded}
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
+                          >
+                            {t('editScoresBtn')}
+                            <ChevronDown
+                              className={`h-3.5 w-3.5 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                              aria-hidden="true"
+                            />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onOpenSubject(subject.id, 'grades')}
+                            aria-label={t('openGradesAria', { name: subject.name })}
+                            className="whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
+                          >
+                            {t('gradesBtn')}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onOpenSubject(subject.id, 'exams')}
+                          aria-label={t('openExamsAria', { name: subject.name })}
+                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/40"
+                        >
+                          {t('examsBtn')}
+                          <ArrowRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
+                        </button>
+                      </div>
                     </div>
                   </div>
+
+                  {isExpanded && onUpdateGradeConfig && onResetSubjectGrade && (
+                    <div className="border-t border-slate-200 bg-slate-50/70 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-950/50">
+                      <SubjectGradeEditor
+                        subject={subject}
+                        collegeConfig={workspace.collegeConfig}
+                        onUpdateGradeConfig={onUpdateGradeConfig}
+                        onResetToCollege={onResetSubjectGrade}
+                      />
+                    </div>
+                  )}
                 </div>
               );
             })}

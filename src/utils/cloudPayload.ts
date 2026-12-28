@@ -1,4 +1,5 @@
 import {
+  ClassScoreRecord,
   CollegeGradingConfig,
   ExamAttemptRecord,
   SubjectGradeConfig,
@@ -53,6 +54,16 @@ export function boundedStringList(values: unknown, maxItems: number, maxItemLen 
 export function boundedOptionalInt(value: unknown, min: number, max: number): number | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
   const rounded = Math.round(value);
+  return rounded >= min && rounded <= max ? rounded : undefined;
+}
+
+export function boundedOptionalChapter(
+  value: unknown,
+  min = 1,
+  max = 50,
+): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  const rounded = Math.round(value * 10) / 10;
   return rounded >= min && rounded <= max ? rounded : undefined;
 }
 
@@ -161,7 +172,7 @@ export function buildCloudAttemptPayload(
     subjectName: attempt.subjectName ? String(attempt.subjectName).slice(0, 160) : undefined,
     examTitle: String(attempt.examTitle || 'Exam').trim().slice(0, 200) || 'Exam',
     examKind: safeExamKind,
-    chapter: boundedOptionalInt(attempt.chapter, 1, 50),
+    chapter: boundedOptionalChapter(attempt.chapter, 1, 50),
     finalIndex: boundedOptionalInt(attempt.finalIndex, 1, 10),
     mode: safeMode,
     mindFilter: safeMindFilter,
@@ -177,6 +188,50 @@ export function buildCloudAttemptPayload(
       attempt.summary && typeof attempt.summary === 'object' && !Array.isArray(attempt.summary)
         ? attempt.summary
         : {},
+  });
+}
+
+export function buildCloudClassScorePayload(
+  uid: string,
+  record: ClassScoreRecord,
+  fallbackNow: string = isoNow(),
+) {
+  const id = safeCloudId(record.id, 'cls');
+  const safeComponentScores: Record<string, number> = {};
+  if (record.componentScores && typeof record.componentScores === 'object' && !Array.isArray(record.componentScores)) {
+    for (const [rawKey, rawVal] of Object.entries(record.componentScores).slice(0, 30)) {
+      const key = String(rawKey ?? '').trim().slice(0, 80);
+      if (!key) continue;
+      const num = Number(rawVal);
+      if (!Number.isFinite(num)) continue;
+      safeComponentScores[key] = Math.round(Math.max(0, Math.min(2000, num)) * 100) / 100;
+    }
+  }
+
+  const rawBonus =
+    typeof record.bonus === 'number' && Number.isFinite(record.bonus)
+      ? Math.round(Math.max(0, Math.min(500, record.bonus)) * 100) / 100
+      : undefined;
+
+  const computedTotal =
+    Object.values(safeComponentScores).reduce((sum, val) => sum + val, 0) + (rawBonus ?? 0);
+  const rawTotal =
+    typeof record.totalScore === 'number' && Number.isFinite(record.totalScore)
+      ? record.totalScore
+      : computedTotal;
+  const safeTotal = Math.round(Math.max(0, Math.min(5000, rawTotal)) * 100) / 100;
+
+  return compactObject({
+    id,
+    ownerUid: uid,
+    studentName: String(record.studentName || 'Student').trim().slice(0, 120) || 'Student',
+    studentCode: record.studentCode ? String(record.studentCode).trim().slice(0, 40) || undefined : undefined,
+    subjectId: record.subjectId ? safeCloudId(record.subjectId, 'subject') : undefined,
+    subjectName: String(record.subjectName || 'Subject').trim().slice(0, 160) || 'Subject',
+    componentScores: safeComponentScores,
+    bonus: rawBonus,
+    totalScore: safeTotal,
+    updatedAt: validIso(record.updatedAt, fallbackNow),
   });
 }
 

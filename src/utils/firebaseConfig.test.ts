@@ -146,4 +146,11 @@ test('formatFirestoreSyncError diagnoses missing Firestore rules on target datab
   assert.match(permMsg, /firestore\.rules/);
   assert.match(permMsg, /it-exam-studio/);
   assert.match(permMsg, /ai-studio-dipexamstudio-deda7884-f862-42f5-bd43-24c4e1129e90/);
+
+  assert.doesNotMatch(
+    resolveFirebaseConfigWithDiagnostics({}).diagnostics.sourceLabel,
+    /Local Guest Mode/i,
+  );
+  const genericMsg = formatFirestoreSyncError(new Error('Network offline'), diag);
+  assert.doesNotMatch(genericMsg, /keep working locally/i);
 });

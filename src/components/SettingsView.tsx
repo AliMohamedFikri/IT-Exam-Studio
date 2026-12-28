@@ -5,10 +5,9 @@ import {
   CheckCircle2,
   Copy,
   Download,
-  GitMerge,
-  LogIn,
   LogOut,
   Moon,
+  RefreshCw,
   Sun,
   Trash2,
   Upload,
@@ -39,14 +38,14 @@ interface SettingsViewProps {
   workspace: WorkspaceState;
   history: ExamAttemptRecord[];
   theme: 'light' | 'dark';
-  authUser: { uid: string; displayName: string; photoURL?: string; email?: string } | null;
+  authUser: { uid: string; displayName: string; photoURL?: string; email?: string };
+  isAdmin: boolean;
   lastSyncedAt?: string;
   isSyncing: boolean;
   diagnostics: FirebaseConfigDiagnostics;
   onToggleTheme: () => void;
-  onSignIn: () => void;
   onSignOut: () => void;
-  onCheckSync: () => void;
+  onRefreshFromCloud: () => void;
   onSaveCollegeConfig: (nextConfig: CollegeGradingConfig, applyToUngraded: boolean) => void;
   onApplyBackup: (envelope: WorkspaceBackupEnvelope, mode: 'merge' | 'replace') => void;
   onResetWorkspace: () => Promise<void> | void;
@@ -57,13 +56,13 @@ export function SettingsView({
   history,
   theme,
   authUser,
+  isAdmin,
   lastSyncedAt,
   isSyncing,
   diagnostics,
   onToggleTheme,
-  onSignIn,
   onSignOut,
-  onCheckSync,
+  onRefreshFromCloud,
   onSaveCollegeConfig,
   onApplyBackup,
   onResetWorkspace,
@@ -241,85 +240,62 @@ export function SettingsView({
       {/* Account & Cloud Sync */}
       <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-          {authUser ? (
-            <div className="flex items-center gap-3">
-              {authUser.photoURL ? (
-                <img
-                  src={authUser.photoURL}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  className="h-11 w-11 rounded-full object-cover"
-                />
-              ) : (
-                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-blue-100 font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-                  {authUser.displayName.charAt(0).toUpperCase()}
-                </div>
-              )}
-              <div>
-                <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  {authUser.displayName}
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {authUser.email ?? t('signedInWithGoogle')}
-                </p>
-                <p className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                  {lastSyncedAt
-                    ? t('lastSynced', { date: new Date(lastSyncedAt).toLocaleString() })
-                    : t('notSyncedYet')}
-                </p>
+          <div className="flex items-center gap-3">
+            {authUser.photoURL ? (
+              <img
+                src={authUser.photoURL}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="h-11 w-11 rounded-full object-cover"
+              />
+            ) : (
+              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-blue-100 font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                {authUser.displayName.charAt(0).toUpperCase()}
               </div>
-            </div>
-          ) : (
+            )}
             <div>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                {t('guestModeTitle')}
-              </h2>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                {t('guestModeDesc')}
+              <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                {authUser.displayName}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {authUser.email ?? t('signedInWithGoogle')}
+              </p>
+              <p className="mt-0.5 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                {lastSyncedAt
+                  ? t('lastSynced', { date: new Date(lastSyncedAt).toLocaleString() })
+                  : t('notSyncedYet')}
               </p>
             </div>
-          )}
+          </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {authUser ? (
-              <>
-                <button
-                  type="button"
-                  disabled={isSyncing}
-                  onClick={onCheckSync}
-                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50 dark:bg-blue-600"
-                >
-                  <GitMerge className="h-3.5 w-3.5" aria-hidden="true" />
-                  {isSyncing ? t('checking') : t('syncCheckConflicts')}
-                </button>
-                <button
-                  type="button"
-                  onClick={onSignOut}
-                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
-                >
-                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                  {t('signOut')}
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={onSignIn}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 dark:bg-blue-600"
-              >
-                <LogIn className="h-4 w-4" aria-hidden="true" />
-                {t('signInWithGoogle')}
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={isSyncing}
+              onClick={onRefreshFromCloud}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50 dark:bg-blue-600"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
+              {isSyncing ? t('checking') : t('refreshFromCloud')}
+            </button>
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+            >
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('signOut')}
+            </button>
           </div>
         </div>
 
-        {/* Firebase Connection & Setup Diagnostics */}
-        <div className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
-          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
-            <div>
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                {t('connectionDiagnostics')}
+        {/* Firebase Connection & Setup Diagnostics (Admin Only) */}
+        {isAdmin && (
+          <div className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  {t('connectionDiagnostics')}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {diagnostics.isConfigured ? t('envSecretsActive') : t('awaitingSecrets')}
@@ -401,24 +377,25 @@ export function SettingsView({
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
               <p dir="ltr" className="text-start">
                 {customHost
-                  ? `Running on "${currentHost}" in Local Guest Mode targeting "${diagnostics.projectId}". Missing build secrets: `
-                  : `Cloud Sync is paused in Local Guest Mode targeting "${diagnostics.projectId}". Missing build secrets: `}
+                  ? `Missing build secrets on "${currentHost}" targeting "${diagnostics.projectId}": `
+                  : `Missing build secrets targeting "${diagnostics.projectId}": `}
                 <span className="font-mono">{diagnostics.missingRequiredKeys.join(', ')}</span>
                 {diagnostics.hasPartialEnvOverrides
                   ? ` (found partial keys: ${diagnostics.presentOverrideKeys.join(', ')}).`
                   : '.'}{' '}
-                Add <span className="font-mono">VITE_FIREBASE_*</span> secrets in GitHub Repository &rarr; Settings &rarr; Secrets and variables &rarr; Actions to enable Google Sign-In and Firestore.
+                Add <span className="font-mono">VITE_FIREBASE_*</span> environment secrets to enable online mode.
               </p>
             </div>
           ) : (
             <div className="flex items-start gap-2 pt-1 text-xs leading-relaxed text-emerald-800 dark:text-emerald-300">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
               <p dir="ltr" className="text-start">
-                Active build is connected via environment secrets to <span className="font-mono">{diagnostics.projectId}</span>. Ensure <span className="font-mono">{currentHost}</span> is listed under Authentication &rarr; Settings &rarr; Authorized domains, and updated <span className="font-mono">firestore.rules</span> is published to database <span className="font-mono">{diagnostics.firestoreDatabaseId}</span>.
+                Active online session connected via environment secrets to <span className="font-mono">{diagnostics.projectId}</span>. Ensure <span className="font-mono">{currentHost}</span> is listed under Authentication &rarr; Settings &rarr; Authorized domains, and updated <span className="font-mono">firestore.rules</span> is published to database <span className="font-mono">{diagnostics.firestoreDatabaseId}</span>.
               </p>
             </div>
           )}
-        </div>
+          </div>
+        )}
       </section>
 
       {/* Local JSON Backup Export / Import */}
@@ -516,7 +493,7 @@ export function SettingsView({
           </h2>
           <p className="mt-1 max-w-xl text-xs leading-relaxed text-slate-500 dark:text-slate-400">
             {t('resetWorkspaceDesc')}
-            {authUser ? t('resetWorkspaceCloudNote') : ''}
+            {t('resetWorkspaceCloudNote')}
           </p>
         </div>
         <button
@@ -544,7 +521,7 @@ export function SettingsView({
       {confirmReset && (
         <ConfirmModal
           title={t('resetModalTitle')}
-          description={authUser ? t('resetModalDescCloud') : t('resetModalDescLocal')}
+          description={t('resetModalDescCloud')}
           confirmLabel={isResetting ? t('resetting') : t('resetEverything')}
           destructive
           onCancel={() => setConfirmReset(false)}
@@ -553,9 +530,7 @@ export function SettingsView({
             setIsResetting(true);
             Promise.resolve(onResetWorkspace())
               .then(() => {
-                setStatusMessage(
-                  authUser ? t('workspaceResetCloudDone') : t('workspaceResetLocalDone'),
-                );
+                setStatusMessage(t('workspaceResetCloudDone'));
               })
               .finally(() => setIsResetting(false));
           }}

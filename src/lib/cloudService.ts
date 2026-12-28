@@ -9,6 +9,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  ClassScoreRecord,
   CollegeGradingConfig,
   ExamAttemptRecord,
   ExamDefinition,
@@ -23,9 +24,11 @@ import {
 import {
   VALID_EXAM_KINDS,
   VALID_QUESTION_CATEGORIES,
+  boundedOptionalChapter,
   boundedOptionalInt,
   boundedStringList,
   buildCloudAttemptPayload,
+  buildCloudClassScorePayload,
   buildCloudProfilePayload,
   compactObject as compact,
   isoNow,
@@ -38,7 +41,12 @@ import {
 import { clampScore, normalizeCollegeConfig, normalizeSubjectGradeConfig } from '../utils/gradingEngine';
 import { OperationType, handleFirestoreError, requireDb } from './firebase';
 
-export { buildCloudAttemptPayload, buildCloudProfilePayload, selectNewHistoryForUpload };
+export {
+  buildCloudAttemptPayload,
+  buildCloudClassScorePayload,
+  buildCloudProfilePayload,
+  selectNewHistoryForUpload,
+};
 
 type BatchOp =
   | { kind: 'set'; path: string; ref: ReturnType<typeof doc>; data: Record<string, unknown> }
@@ -149,27 +157,31 @@ async function guardedFirestoreOp<T>(
 export async function pullCloudWorkspace(uid: string): Promise<CloudWorkspaceSnapshot> {
   const basePath = `users/${uid}`;
   const database = requireDb();
-  const [profileSnap, gradesSnap, semSnap, subSnap, examSnap, qSnap, histSnap] = await Promise.all([
-    guardedFirestoreOp(OperationType.GET, basePath, () => getDoc(doc(database, 'users', uid))),
-    guardedFirestoreOp(OperationType.LIST, `${basePath}/grades`, () =>
-      getDocs(query(collection(database, 'users', uid, 'grades'), limit(50))),
-    ),
-    guardedFirestoreOp(OperationType.LIST, `${basePath}/semesters`, () =>
-      getDocs(query(collection(database, 'users', uid, 'semesters'), limit(100))),
-    ),
-    guardedFirestoreOp(OperationType.LIST, `${basePath}/subjects`, () =>
-      getDocs(query(collection(database, 'users', uid, 'subjects'), limit(200))),
-    ),
-    guardedFirestoreOp(OperationType.LIST, `${basePath}/exams`, () =>
-      getDocs(query(collection(database, 'users', uid, 'exams'), limit(300))),
-    ),
-    guardedFirestoreOp(OperationType.LIST, `${basePath}/questions`, () =>
-      getDocs(query(collection(database, 'users', uid, 'questions'), limit(1500))),
-    ),
-    guardedFirestoreOp(OperationType.LIST, `${basePath}/history`, () =>
-      getDocs(query(collection(database, 'users', uid, 'history'), limit(100))),
-    ),
-  ]);
+  const [profileSnap, gradesSnap, semSnap, subSnap, examSnap, qSnap, histSnap, classSnap] =
+    await Promise.all([
+      guardedFirestoreOp(OperationType.GET, basePath, () => getDoc(doc(database, 'users', uid))),
+      guardedFirestoreOp(OperationType.LIST, `${basePath}/grades`, () =>
+        getDocs(query(collection(database, 'users', uid, 'grades'), limit(50))),
+      ),
+      guardedFirestoreOp(OperationType.LIST, `${basePath}/semesters`, () =>
+        getDocs(query(collection(database, 'users', uid, 'semesters'), limit(100))),
+      ),
+      guardedFirestoreOp(OperationType.LIST, `${basePath}/subjects`, () =>
+        getDocs(query(collection(database, 'users', uid, 'subjects'), limit(200))),
+      ),
+      guardedFirestoreOp(OperationType.LIST, `${basePath}/exams`, () =>
+        getDocs(query(collection(database, 'users', uid, 'exams'), limit(300))),
+      ),
+      guardedFirestoreOp(OperationType.LIST, `${basePath}/questions`, () =>
+        getDocs(query(collection(database, 'users', uid, 'questions'), limit(1500))),
+      ),
+      guardedFirestoreOp(OperationType.LIST, `${basePath}/history`, () =>
+        getDocs(query(collection(database, 'users', uid, 'history'), limit(100))),
+      ),
+      guardedFirestoreOp(OperationType.LIST, `${basePath}/classScores`, () =>
+        getDocs(query(collection(database, 'users', uid, 'classScores'), limit(1000))),
+      ),
+    ]);
 
   const pData = profileSnap.exists() ? profileSnap.data() : null;
   const collegeConfig = normalizeCollegeConfig(
@@ -303,6 +315,28 @@ export async function pullCloudWorkspace(uid: string): Promise<CloudWorkspaceSna
     })
     .sort((a, b) => (a.completedAt < b.completedAt ? 1 : -1));
 
+  const classScores: ClassScoreRecord[] = classSnap.docs.map((d) => {
+    const x = d.data();
+    const componentScores: Record<string, number> = {};
+    if (x.componentScores && typeof x.componentScores === 'object' && !Array.isArray(x.componentScores)) {
+      for (const [key, val] of Object.entries(x.componentScores as Record<string, unknown>).slice(0, 30)) {
+        const num = Number(val);
+        if (key && Number.isFinite(num)) componentScores[key] = num;
+      }
+    }
+    return compact({
+      id: String(x.id ?? d.id),
+      studentName: String(x.studentName ?? 'Student'),
+      studentCode: typeof x.studentCode === 'string' && x.studentCode.trim() ? x.studentCode : undefined,
+      subjectId: typeof x.subjectId === 'string' ? x.subjectId : undefined,
+      subjectName: String(x.subjectName ?? 'Subject'),
+      componentScores,
+      bonus: typeof x.bonus === 'number' && Number.isFinite(x.bonus) ? x.bonus : undefined,
+      totalScore: Number(x.totalScore ?? 0),
+      updatedAt: typeof x.updatedAt === 'string' ? x.updatedAt : isoNow(),
+    });
+  });
+
   const activeSemesterId =
     profileActiveSem && semesters.some((s) => s.id === profileActiveSem)
       ? profileActiveSem
@@ -313,7 +347,8 @@ export async function pullCloudWorkspace(uid: string): Promise<CloudWorkspaceSna
     grades.length > 0 ||
     subjects.length > 0 ||
     customExams.length > 0 ||
-    history.length > 0;
+    history.length > 0 ||
+    classScores.length > 0;
 
   return {
     exists: hasCloudData,
@@ -327,6 +362,7 @@ export async function pullCloudWorkspace(uid: string): Promise<CloudWorkspaceSna
       subjects,
       customQuestions,
       customExams,
+      ...(classScores.length > 0 ? { classScores } : {}),
     },
     history,
   };
@@ -446,7 +482,7 @@ export async function pushCloudWorkspace(
         subtitle: String(ex.subtitle ?? '').slice(0, 400),
         recommendedMinutes: Math.max(1, Math.min(600, Math.round(ex.recommendedMinutes || 30))),
         questionIds: boundedStringList(ex.questionIds, 300),
-        chapter: boundedOptionalInt(ex.chapter, 1, 50),
+        chapter: boundedOptionalChapter(ex.chapter, 1, 50),
         finalIndex: boundedOptionalInt(ex.finalIndex, 1, 10),
         updatedAt: validIso(ex.updatedAt, now),
       }),
@@ -470,7 +506,7 @@ export async function pushCloudWorkspace(
         id,
         ownerUid: uid,
         subjectId: q.subjectId ? safeId(q.subjectId, 'subject') : undefined,
-        chapter: boundedOptionalInt(q.chapter, 1, 50),
+        chapter: boundedOptionalChapter(q.chapter, 1, 50),
         topic: (q.topic || 'General').trim().slice(0, 160) || 'General',
         format: q.format === 'tf' ? 'tf' : 'mcq',
         category: VALID_QUESTION_CATEGORIES.has(q.category) ? q.category : 'knowledge',
@@ -511,6 +547,29 @@ export async function pushCloudWorkspace(
     };
   });
 
+  const classScoreOps: BatchOp[] = [];
+  const keepClassScores = new Set<string>();
+  const existingClassById = new Map<string, string>();
+  if (existingCloudSnapshot?.workspace.classScores) {
+    for (const prev of existingCloudSnapshot.workspace.classScores) {
+      const prevPayload = buildCloudClassScorePayload(uid, prev, prev.updatedAt);
+      existingClassById.set(prevPayload.id, JSON.stringify(prevPayload));
+    }
+  }
+  for (const record of workspace.classScores ?? []) {
+    const payload = buildCloudClassScorePayload(uid, record, now);
+    keepClassScores.add(payload.id);
+    if (existingClassById.get(payload.id) === JSON.stringify(payload)) {
+      continue;
+    }
+    classScoreOps.push({
+      kind: 'set',
+      path: `${basePath}/classScores/${payload.id}`,
+      ref: doc(database, 'users', uid, 'classScores', payload.id),
+      data: payload,
+    });
+  }
+
   const deleteOps: BatchOp[] = [];
   if (existingCloudSnapshot) {
     for (const g of existingCloudSnapshot.workspace.grades) {
@@ -543,6 +602,12 @@ export async function pushCloudWorkspace(
         deleteOps.push({ kind: 'delete', path: `${basePath}/questions/${id}`, ref: doc(database, 'users', uid, 'questions', id) });
       }
     }
+    for (const c of existingCloudSnapshot.workspace.classScores ?? []) {
+      const id = safeId(c.id, 'cls');
+      if (!keepClassScores.has(id)) {
+        deleteOps.push({ kind: 'delete', path: `${basePath}/classScores/${id}`, ref: doc(database, 'users', uid, 'classScores', id) });
+      }
+    }
   }
 
   await commitGroup(profileOps, OperationType.WRITE, basePath);
@@ -551,6 +616,7 @@ export async function pushCloudWorkspace(
   await commitGroup(subjectOps, OperationType.WRITE, `${basePath}/subjects`);
   await commitGroup(examOps, OperationType.WRITE, `${basePath}/exams`);
   await commitGroup(questionOps, OperationType.WRITE, `${basePath}/questions`);
+  await commitGroup(classScoreOps, OperationType.WRITE, `${basePath}/classScores`);
   await commitGroup(historyOps, OperationType.CREATE, `${basePath}/history`);
   await commitGroup(deleteOps, OperationType.DELETE, basePath);
 
@@ -596,6 +662,20 @@ export async function deleteCloudHierarchyIds(
   await commitGroup(gradeOps, OperationType.DELETE, `${basePath}/grades`);
 }
 
+export async function clearCloudHistory(uid: string): Promise<void> {
+  const basePath = `users/${uid}`;
+  const database = requireDb();
+  const histSnap = await guardedFirestoreOp(OperationType.LIST, `${basePath}/history`, () =>
+    getDocs(query(collection(database, 'users', uid, 'history'), limit(500))),
+  );
+  const deleteOps: BatchOp[] = histSnap.docs.map((d) => ({
+    kind: 'delete',
+    path: `${basePath}/history/${d.id}`,
+    ref: doc(database, 'users', uid, 'history', d.id),
+  }));
+  await commitGroup(deleteOps, OperationType.DELETE, `${basePath}/history`);
+}
+
 export async function resetCloudWorkspace(
   uid: string,
   profile: { displayName: string; photoURL?: string },
@@ -605,7 +685,7 @@ export async function resetCloudWorkspace(
   const basePath = `users/${uid}`;
   const database = requireDb();
 
-  const [gradesSnap, semSnap, subSnap, examSnap, qSnap, histSnap] = await Promise.all([
+  const [gradesSnap, semSnap, subSnap, examSnap, qSnap, histSnap, classSnap] = await Promise.all([
     guardedFirestoreOp(OperationType.LIST, `${basePath}/grades`, () =>
       getDocs(query(collection(database, 'users', uid, 'grades'), limit(500))),
     ),
@@ -624,6 +704,9 @@ export async function resetCloudWorkspace(
     guardedFirestoreOp(OperationType.LIST, `${basePath}/history`, () =>
       getDocs(query(collection(database, 'users', uid, 'history'), limit(500))),
     ),
+    guardedFirestoreOp(OperationType.LIST, `${basePath}/classScores`, () =>
+      getDocs(query(collection(database, 'users', uid, 'classScores'), limit(1500))),
+    ),
   ]);
 
   const toDeletes = (colName: string, docs: typeof gradesSnap.docs): BatchOp[] =>
@@ -634,6 +717,7 @@ export async function resetCloudWorkspace(
     }));
 
   await commitGroup(toDeletes('history', histSnap.docs), OperationType.DELETE, `${basePath}/history`);
+  await commitGroup(toDeletes('classScores', classSnap.docs), OperationType.DELETE, `${basePath}/classScores`);
   await commitGroup(toDeletes('questions', qSnap.docs), OperationType.DELETE, `${basePath}/questions`);
   await commitGroup(toDeletes('exams', examSnap.docs), OperationType.DELETE, `${basePath}/exams`);
   await commitGroup(toDeletes('subjects', subSnap.docs), OperationType.DELETE, `${basePath}/subjects`);

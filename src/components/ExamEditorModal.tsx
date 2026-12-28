@@ -49,6 +49,13 @@ export function ExamEditorModal({
 }: ExamEditorModalProps) {
   const [title, setTitle] = useState(initial?.title ?? '');
   const [subtitle, setSubtitle] = useState(initial?.subtitle ?? '');
+  const [kind, setKind] = useState<'chapter' | 'final' | 'custom'>(
+    initial?.kind === 'chapter' || initial?.kind === 'final' ? initial.kind : 'custom',
+  );
+  const [chapterInput, setChapterInput] = useState<string>(
+    initial?.chapter !== undefined ? String(initial.chapter) : '1',
+  );
+  const [finalIndex, setFinalIndex] = useState<1 | 2 | 3>(initial?.finalIndex ?? 1);
   const [minutes, setMinutes] = useState(initial?.recommendedMinutes ?? 45);
   const [error, setError] = useState('');
 
@@ -120,11 +127,24 @@ export function ExamEditorModal({
       return;
     }
 
+    let parsedChapter: number | undefined;
+    if (kind === 'chapter') {
+      const raw = chapterInput.trim();
+      const num = Number(raw);
+      if (!raw || !Number.isFinite(num) || num < 1 || num > 50) {
+        setError('Chapter number must be between 1 and 50 (up to 1 decimal place, e.g., 1 or 2.1).');
+        return;
+      }
+      parsedChapter = Math.round(num * 10) / 10;
+    }
+
     const exam: ExamDefinition = {
       ...(initial ?? {}),
       id: initial?.id ?? makeId('exam'),
       subjectId,
-      kind: initial?.kind ?? 'custom',
+      kind,
+      chapter: kind === 'chapter' ? parsedChapter : undefined,
+      finalIndex: kind === 'final' ? finalIndex : undefined,
       title: title.trim(),
       subtitle: subtitle.trim() || `${localQuestions.length} questions · ${mcqCount} MCQ / ${tfCount} T/F`,
       recommendedMinutes: Math.max(5, Math.min(300, Number(minutes) || 30)),
@@ -202,7 +222,58 @@ export function ExamEditorModal({
                 className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 tabular-nums dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
             </label>
-            <label className="text-xs font-medium text-slate-700 sm:col-span-3 dark:text-slate-300">
+            <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              Exam Type
+              <select
+                value={kind}
+                onChange={(e) => {
+                  setKind(e.target.value as 'chapter' | 'final' | 'custom');
+                  setError('');
+                }}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              >
+                <option value="chapter">Chapter Exam</option>
+                <option value="final">Final Mock</option>
+                <option value="custom">Custom Exam</option>
+              </select>
+            </label>
+            {kind === 'chapter' && (
+              <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                Chapter (e.g., 1, 2.1, 3.1)
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  step="0.1"
+                  value={chapterInput}
+                  onChange={(e) => {
+                    setChapterInput(e.target.value);
+                    setError('');
+                  }}
+                  placeholder="1"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 tabular-nums dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              </label>
+            )}
+            {kind === 'final' && (
+              <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                Final #
+                <select
+                  value={finalIndex}
+                  onChange={(e) => setFinalIndex(Number(e.target.value) as 1 | 2 | 3)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 tabular-nums dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                >
+                  <option value={1}>Final 1</option>
+                  <option value={2}>Final 2</option>
+                  <option value={3}>Final 3</option>
+                </select>
+              </label>
+            )}
+            <label
+              className={`text-xs font-medium text-slate-700 dark:text-slate-300 ${
+                kind === 'custom' ? 'sm:col-span-2' : 'sm:col-span-1'
+              }`}
+            >
               Description (optional)
               <input
                 type="text"

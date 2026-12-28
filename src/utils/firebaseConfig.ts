@@ -68,8 +68,8 @@ function clean(value: unknown): string {
 /**
  * Resolves the active Firebase web client config plus non-secret diagnostics.
  * Intentionally never falls back to legacy bundled projects when VITE_FIREBASE_*
- * secrets are absent, keeping the app safely in Local Guest Mode until secrets
- * for the target project (it-exam-studio) are provided at build time.
+ * secrets are absent, keeping the app gated until secrets for the target project
+ * (it-exam-studio) are provided at build time.
  */
 export function resolveFirebaseConfigWithDiagnostics(
   env: FirebaseEnvInput,
@@ -132,7 +132,7 @@ export function resolveFirebaseConfigWithDiagnostics(
       authDomain: targetAuthDomain,
       firestoreDatabaseId: targetDbId,
       source: 'awaiting-secrets',
-      sourceLabel: 'Awaiting Secrets (Local Guest Mode)',
+      sourceLabel: 'Awaiting Firebase Secrets',
       hasPartialEnvOverrides: presentOverrideKeys.length > 0,
       presentOverrideKeys,
       missingRequiredKeys,
@@ -206,5 +206,5 @@ export function formatFirestoreSyncError(
   if (msg.includes('NOT_FOUND') || msg.includes('not-found')) {
     return `Firestore database "${diagnostics.firestoreDatabaseId}" was not found on "${diagnostics.projectId}". Verify VITE_FIREBASE_FIRESTORE_DATABASE_ID in your build secrets.`;
   }
-  return `Cloud sync failed on "${diagnostics.projectId}" (${diagnostics.firestoreDatabaseId}). You can keep working locally and retry from Settings.`;
+  return `Cloud sync failed on "${diagnostics.projectId}" (${diagnostics.firestoreDatabaseId}). Check your internet connection and retry.`;
 }

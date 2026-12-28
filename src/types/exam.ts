@@ -122,6 +122,8 @@ export interface ExamAttemptRecord {
 
 export type WorkspaceView =
   | 'dashboard'
+  | 'grades'
+  | 'class'
   | 'subject'
   | 'history'
   | 'settings'
@@ -209,6 +211,19 @@ export interface Subject {
   updatedAt?: string;
 }
 
+export interface ClassScoreRecord {
+  id: string;
+  studentName: string;
+  studentCode?: string;
+  subjectId?: string;
+  subjectName: string;
+  /** Map of component label (e.g., Final Exam, Midterm, Oral, Practical) to numeric score. */
+  componentScores: Record<string, number>;
+  bonus?: number;
+  totalScore: number;
+  updatedAt: string;
+}
+
 export interface WorkspaceState {
   schemaVersion: 2;
   activeSemesterId?: string;
@@ -218,6 +233,7 @@ export interface WorkspaceState {
   subjects: Subject[];
   customQuestions: Question[];
   customExams: ExamDefinition[];
+  classScores?: ClassScoreRecord[];
 }
 
 export interface WorkspaceBackupEnvelope {

@@ -22,6 +22,9 @@ export function QuestionEditorModal({
   onSave,
 }: QuestionEditorModalProps) {
   const [format, setFormat] = useState<QuestionFormat>(initial?.format ?? 'mcq');
+  const [chapterInput, setChapterInput] = useState<string>(
+    initial?.chapter !== undefined ? String(initial.chapter) : '',
+  );
   const [topic, setTopic] = useState(initial?.topic ?? '');
   const [category, setCategory] = useState<QuestionCategory>(initial?.category ?? 'conceptual');
   const [mindStyle, setMindStyle] = useState<QuestionMindStyle>(initial?.mindStyle ?? 'doctor');
@@ -67,10 +70,22 @@ export function QuestionEditorModal({
       }
     }
 
+    let parsedChapter: number | undefined;
+    const trimmedChapter = chapterInput.trim();
+    if (trimmedChapter !== '') {
+      const num = Number(trimmedChapter);
+      if (!Number.isFinite(num) || num < 1 || num > 50) {
+        setError('Chapter number must be between 1 and 50 (or leave blank).');
+        return;
+      }
+      parsedChapter = Math.round(num * 10) / 10;
+    }
+
     const saved: Question = {
       ...(initial ?? {}),
       id: initial?.id ?? makeId('q'),
       subjectId,
+      chapter: parsedChapter,
       topic: topic.trim() || 'General',
       format,
       category,
@@ -131,6 +146,23 @@ export function QuestionEditorModal({
           </label>
 
           <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+            Chapter (optional, e.g., 1 or 2.1)
+            <input
+              type="number"
+              min={1}
+              max={50}
+              step="0.1"
+              value={chapterInput}
+              onChange={(e) => {
+                setChapterInput(e.target.value);
+                setError('');
+              }}
+              placeholder="e.g., 1, 2.1, 3.1"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 tabular-nums dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            />
+          </label>
+
+          <label className="text-xs font-medium text-slate-700 sm:col-span-2 dark:text-slate-300">
             Topic
             <input
               type="text"
