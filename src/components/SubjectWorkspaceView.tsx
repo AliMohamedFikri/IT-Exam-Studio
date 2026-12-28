@@ -209,7 +209,7 @@ export function SubjectWorkspaceView({
               {
                 id: 'grades',
                 label: gradeStats.hasAnyScore
-                  ? `Grades (${gradeStats.totalEarned}/${gradeStats.totalMax})`
+                  ? `Grades (${gradeStats.totalEarned}/${gradeStats.displayMax})`
                   : 'Grades',
               },
               { id: 'exams', label: `Exams (${subjectExams.length})` },
@@ -238,19 +238,19 @@ export function SubjectWorkspaceView({
 
       {/* GRADES TAB */}
       {activeTab === 'grades' && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-          <div className="mb-4">
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-7 dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-6">
             <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-              Grade Breakdown & Custom Flow
+              Grades & Coursework Bonus
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Pre-configured from your College Settings. Enter scores or customize weights and coursework items for {subject.name} independently.
+              Enter scores and extra-credit bonus items for {subject.name}. Use Configure Structure to adjust credit hours, weights, or the coursework max cap.
             </p>
           </div>
           <SubjectGradeEditor
             subject={subject}
             collegeConfig={workspace.collegeConfig}
-            defaultShowStructureEditor
+            defaultShowStructureEditor={false}
             onUpdateGradeConfig={onUpdateSubjectGradeConfig}
             onResetToCollege={onResetSubjectGradeToCollege}
           />

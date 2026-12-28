@@ -161,11 +161,19 @@ export interface SubjectGradeItem {
   earnedScore?: number;
 }
 
+export interface SubjectBonusItem {
+  id: string;
+  label: string;
+  score: number;
+}
+
 export interface SubjectGradeConfig {
   finalExamLabel: string;
   finalMax: number;
   finalEarned?: number;
+  courseworkMaxCap?: number;
   courseworkItems: SubjectGradeItem[];
+  bonusItems?: SubjectBonusItem[];
   updatedAt?: string;
 }
 

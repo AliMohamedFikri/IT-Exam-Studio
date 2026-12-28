@@ -25,6 +25,7 @@ import {
 import {
   evaluateExam,
   filterAndOrderQuestionIds,
+  isActiveSessionValid,
 } from './utils/examEngine';
 import { createDefaultCollegeConfig, hasAnySubjectScore } from './utils/gradingEngine';
 import {
@@ -404,6 +405,18 @@ export default function App() {
   ]);
 
   const questionMap = useMemo(() => getAllQuestionsMap(workspace), [workspace]);
+
+  // Clear orphaned in-progress exam sessions whose questions or subject no longer exist
+  useEffect(() => {
+    if (!activeSession) return;
+    const validSubjectIds = new Set(workspace.subjects.map((s) => s.id));
+    if (!isActiveSessionValid(activeSession, questionMap, validSubjectIds)) {
+      setActiveSession(null);
+      if (view === 'runner') {
+        setView('dashboard');
+      }
+    }
+  }, [activeSession, questionMap, workspace.subjects, view]);
 
   const semesterOptions = useMemo(() => {
     const grades = getSortedGrades(workspace);
@@ -907,13 +920,12 @@ export default function App() {
               activeSession={activeSession}
               onSelectActiveSemester={(semId) => setWorkspace((ws) => setActiveSemester(ws, semId))}
               onOpenCollegeSettings={() => setCollegeSettingsOpen(true)}
-              onOpenSubject={(id, tab) => openSubject(id, tab ?? 'exams')}
+              onOpenSubject={(id, tab) => openSubject(id, tab ?? 'grades')}
               onAddGrade={() => setTextModal({ kind: 'add-grade' })}
               onAddSemester={(gradeId) => setTextModal({ kind: 'add-semester', gradeId })}
               onAddSubject={(semId) => triggerQuickAddSubject(semId)}
               onResumeSession={() => navigateTo('runner')}
-              onUpdateSubjectGradeConfig={handleUpdateSubjectGradeConfig}
-              onResetSubjectGradeToCollege={handleResetSubjectGradeToCollege}
+              onDiscardSession={() => setActiveSession(null)}
             />
           )}
 
@@ -996,6 +1008,7 @@ export default function App() {
               onUpdateSession={setActiveSession}
               onSubmit={handleSubmitExam}
               onExit={() => navigateTo(activeSubject ? 'subject' : 'dashboard')}
+              onDiscardSession={() => setActiveSession(null)}
             />
           )}
 

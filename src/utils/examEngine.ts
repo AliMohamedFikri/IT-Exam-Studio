@@ -1,4 +1,5 @@
 import {
+  ActiveExamSession,
   BreakdownRow,
   ChapterNumber,
   ExamResultSummary,
@@ -237,4 +238,18 @@ export function formatDuration(seconds: number): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   if (hrs > 0) return `${hrs}:${pad(mins)}:${pad(secs)}`;
   return `${pad(mins)}:${pad(secs)}`;
+}
+
+export function isActiveSessionValid(
+  session: ActiveExamSession | null | undefined,
+  questionMap: Record<string, Question>,
+  validSubjectIds?: ReadonlySet<string>,
+): boolean {
+  if (!session || !Array.isArray(session.questionIds) || session.questionIds.length === 0) {
+    return false;
+  }
+  if (session.subjectId && validSubjectIds && !validSubjectIds.has(session.subjectId)) {
+    return false;
+  }
+  return resolveQuestions(session.questionIds, questionMap).length > 0;
 }

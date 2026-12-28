@@ -1,36 +1,28 @@
-import { useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Clock,
   Minus,
   Plus,
   Settings2,
-  SlidersHorizontal,
 } from 'lucide-react';
 import {
   Grade,
   Semester,
-  Subject,
-  SubjectGradeConfig,
   WorkspaceState,
 } from '../types/exam';
 import {
-  clampScore,
   computeAggregateGradeStats,
   computeSubjectGradeStats,
-  normalizeSubjectGradeConfig,
 } from '../utils/gradingEngine';
 import {
   getSortedGrades,
   getSortedSemesters,
+  getSubjectExams,
   getSubjectsBySemester,
   resolveActiveSemester,
 } from '../utils/workspaceStore';
-import { SubjectGradeEditor } from './SubjectGradeEditor';
 
 interface GradeStatusSectionProps {
   workspace: WorkspaceState;
@@ -39,15 +31,7 @@ interface GradeStatusSectionProps {
   onAddGrade: () => void;
   onAddSemester: (gradeId: string) => void;
   onAddSubject: (semesterId: string) => void;
-  onOpenSubject: (subjectId: string) => void;
-  onUpdateSubjectGradeConfig: (
-    subjectId: string,
-    updater: (prev: SubjectGradeConfig, subject: Subject) => {
-      gradeConfig: SubjectGradeConfig;
-      creditHours?: number;
-    },
-  ) => void;
-  onResetSubjectGradeToCollege: (subjectId: string) => void;
+  onOpenSubject: (subjectId: string, tab?: 'grades' | 'exams') => void;
 }
 
 export function GradeStatusSection({
@@ -58,11 +42,7 @@ export function GradeStatusSection({
   onAddSemester,
   onAddSubject,
   onOpenSubject,
-  onUpdateSubjectGradeConfig,
-  onResetSubjectGradeToCollege,
 }: GradeStatusSectionProps) {
-  const [expandedSubjectIds, setExpandedSubjectIds] = useState<Set<string>>(() => new Set());
-
   const grades: Grade[] = getSortedGrades(workspace);
   const gradeMap = new Map(grades.map((g) => [g.id, g]));
   const semesters: Semester[] = getSortedSemesters(workspace);
@@ -80,15 +60,6 @@ export function GradeStatusSection({
     workspace.subjects,
     workspace.collegeConfig,
   );
-
-  const toggleExpand = (subjectId: string) => {
-    setExpandedSubjectIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(subjectId)) next.delete(subjectId);
-      else next.add(subjectId);
-      return next;
-    });
-  };
 
   const renderStatusLabel = (status: 'passed' | 'in-progress' | 'at-risk' | 'ungraded') => {
     if (status === 'passed') {
@@ -121,6 +92,13 @@ export function GradeStatusSection({
         Ungraded
       </span>
     );
+  };
+
+  const getProgressColor = (status: 'passed' | 'in-progress' | 'at-risk' | 'ungraded') => {
+    if (status === 'passed') return 'bg-emerald-600 dark:bg-emerald-500';
+    if (status === 'at-risk') return 'bg-red-600 dark:bg-red-500';
+    if (status === 'in-progress') return 'bg-blue-600 dark:bg-blue-500';
+    return 'bg-slate-300 dark:bg-slate-700';
   };
 
   const defaultSummaryCW = workspace.collegeConfig.courseworkItems.reduce(
@@ -173,7 +151,7 @@ export function GradeStatusSection({
             onClick={onOpenCollegeSettings}
             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
           >
-            <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <Settings2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             College Settings
           </button>
 
@@ -183,7 +161,7 @@ export function GradeStatusSection({
               onClick={() => onAddSubject(activeSemester.id)}
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
             >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               New Subject
             </button>
           ) : grades.length > 0 ? (
@@ -192,7 +170,7 @@ export function GradeStatusSection({
               onClick={() => onAddSemester(grades[0].id)}
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
             >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               New Semester
             </button>
           ) : (
@@ -201,7 +179,7 @@ export function GradeStatusSection({
               onClick={onAddGrade}
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
             >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               New Grade
             </button>
           )}
@@ -270,7 +248,7 @@ export function GradeStatusSection({
         </div>
       </div>
 
-      {/* Active Semester Subject Grade Ledger */}
+      {/* Active Semester Compact Subject Status Ledger */}
       {!activeSemester ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
           <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -328,164 +306,116 @@ export function GradeStatusSection({
           </button>
         </div>
       ) : (
-        <div className="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
-          {activeSubjects.map((subject) => {
-            const cfg = normalizeSubjectGradeConfig(
-              subject.gradeConfig,
-              workspace.collegeConfig,
-            );
-            const stats = computeSubjectGradeStats(subject, workspace.collegeConfig);
-            const isExpanded = expandedSubjectIds.has(subject.id);
+        <div className="space-y-2">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-xs font-semibold text-slate-500 tabular-nums dark:text-slate-400">
+              Subjects ({activeSubjects.length})
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Select a subject to enter scores, bonus points, or adjust weights
+            </p>
+          </div>
 
-            return (
-              <div key={subject.id} className="transition-colors">
-                <div className="flex flex-col gap-4 p-4 sm:p-5">
-                  {/* Top Summary Line */}
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 tabular-nums dark:text-slate-400">
-                        <button
-                          type="button"
-                          onClick={() => onOpenSubject(subject.id)}
-                          className="truncate text-left text-base font-bold text-slate-900 hover:text-blue-700 dark:text-slate-100 dark:hover:text-blue-400"
-                        >
-                          {subject.name}
-                        </button>
-                        {subject.code && (
-                          <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
-                            {subject.code}
-                          </span>
-                        )}
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono">{stats.creditHours} Cr</span>
+          <div className="divide-y divide-slate-200 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
+            {activeSubjects.map((subject) => {
+              const stats = computeSubjectGradeStats(subject, workspace.collegeConfig);
+              const subExams = getSubjectExams(workspace, subject.id);
+              const barPercent = stats.hasAnyScore ? Math.min(100, Math.max(0, stats.effectivePercent)) : 0;
+
+              return (
+                <div
+                  key={subject.id}
+                  className="grid grid-cols-1 items-center gap-3 px-4 py-3.5 transition-colors hover:bg-slate-50/70 sm:px-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(180px,1fr)_auto] lg:gap-6 dark:hover:bg-slate-800/30"
+                >
+                  {/* Column 1: Subject Title & Unboxed Metadata */}
+                  <div className="min-w-0 space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => onOpenSubject(subject.id, 'grades')}
+                      className="block max-w-full truncate text-left text-sm font-semibold text-slate-900 transition-colors hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 sm:text-[15px] dark:text-slate-100 dark:hover:text-blue-400"
+                    >
+                      {subject.name}
+                    </button>
+                    <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500 tabular-nums dark:text-slate-400">
+                      {subject.code && <span className="font-mono">{subject.code}</span>}
+                      {subject.code && <span aria-hidden="true">·</span>}
+                      <span className="font-mono">{stats.creditHours} Cr</span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {subExams.length} {subExams.length === 1 ? 'exam' : 'exams'}
+                      </span>
+                    </p>
+                  </div>
+
+                  {/* Column 2: Thin Progress Bar & Compact Score Breakdown */}
+                  <div className="min-w-0 space-y-1.5">
+                    <div
+                      className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800"
+                      role="progressbar"
+                      aria-label={`${subject.name} score progress`}
+                      aria-valuenow={Math.round(barPercent)}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                    >
+                      <div
+                        className={`h-full rounded-full transition-all duration-200 ${getProgressColor(stats.status)}`}
+                        style={{ width: `${barPercent}%` }}
+                      />
+                    </div>
+                    <p className="truncate font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                      {stats.hasAnyScore ? (
+                        <>
+                          CW {stats.courseworkEarned}/{stats.courseworkMax}
+                          {stats.courseworkBonusApplied > 0 ? ` (+${stats.courseworkBonusApplied} bonus)` : ''}
+                          {' · '}Final {stats.finalEarned ?? '—'}/{stats.finalMax}
+                        </>
+                      ) : (
+                        'Awaiting scores'
+                      )}
+                    </p>
+                  </div>
+
+                  {/* Column 3: Total / GPA, Status, and Actions */}
+                  <div className="flex flex-wrap items-center justify-between gap-4 lg:justify-end">
+                    <div className="flex items-center gap-4 tabular-nums">
+                      <div className="min-w-[92px] text-left lg:text-right">
+                        <p className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
+                          {stats.hasAnyScore ? `${stats.totalEarned} / ${stats.displayMax}` : `— / ${stats.totalMax}`}
+                        </p>
+                        <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                          {stats.hasAnyScore
+                            ? `${stats.effectivePercent}% · ${stats.letterGrade} (${stats.gpaPoints?.toFixed(2)})`
+                            : 'Not graded'}
+                        </p>
                       </div>
+
+                      <div className="w-[88px]">{renderStatusLabel(stats.status)}</div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-4 tabular-nums">
-                      <div className="text-right">
-                        <p className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
-                          {stats.totalEarned} / {stats.totalMax}
-                          {stats.hasAnyScore ? ` (${stats.effectivePercent}%)` : ''}
-                        </p>
-                        <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
-                          {stats.hasAnyScore
-                            ? `${stats.letterGrade} · ${stats.gpaPoints?.toFixed(2)} GPA`
-                            : 'Awaiting scores'}
-                        </p>
-                      </div>
-
-                      {renderStatusLabel(stats.status)}
-
+                    <div className="flex shrink-0 items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => toggleExpand(subject.id)}
-                        aria-expanded={isExpanded}
-                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
+                        onClick={() => onOpenSubject(subject.id, 'grades')}
+                        aria-label={`Open ${subject.name} grades`}
+                        className="whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
                       >
-                        <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                        Edit Flow
-                        {isExpanded ? (
-                          <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-                        ) : (
-                          <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                        )}
+                        Grades
                       </button>
-
                       <button
                         type="button"
-                        onClick={() => onOpenSubject(subject.id)}
-                        aria-label={`Open ${subject.name}`}
-                        className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-blue-700 hover:underline dark:text-blue-400"
+                        onClick={() => onOpenSubject(subject.id, 'exams')}
+                        aria-label={`Open ${subject.name} exams`}
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/40"
                       >
                         Exams
-                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       </button>
                     </div>
                   </div>
-
-                  {/* Direct Inline Quick Score Inputs */}
-                  {!isExpanded && (
-                    <div className="flex flex-wrap items-center gap-3">
-                      <label className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300">
-                        <span className="font-medium">{cfg.finalExamLabel}:</span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={cfg.finalMax}
-                          step="0.5"
-                          aria-label={`${subject.name} ${cfg.finalExamLabel}`}
-                          value={cfg.finalEarned ?? ''}
-                          placeholder="—"
-                          onChange={(e) => {
-                            const raw = e.target.value.trim();
-                            const val =
-                              raw === '' ? undefined : clampScore(Number(raw), 0, cfg.finalMax);
-                            onUpdateSubjectGradeConfig(subject.id, (prev) => ({
-                              gradeConfig: { ...prev, finalEarned: val },
-                            }));
-                          }}
-                          className="w-16 rounded-md border border-slate-300 bg-slate-50 px-2 py-1 font-mono text-xs text-slate-900 tabular-nums focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                        />
-                        <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                          /{cfg.finalMax}
-                        </span>
-                      </label>
-
-                      {cfg.courseworkItems.map((item) => (
-                        <label
-                          key={item.id}
-                          className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300"
-                        >
-                          <span className="font-medium">{item.label}:</span>
-                          <input
-                            type="number"
-                            min={0}
-                            max={item.maxScore}
-                            step="0.5"
-                            aria-label={`${subject.name} ${item.label}`}
-                            value={item.earnedScore ?? ''}
-                            placeholder="—"
-                            onChange={(e) => {
-                              const raw = e.target.value.trim();
-                              const val =
-                                raw === ''
-                                  ? undefined
-                                  : clampScore(Number(raw), 0, item.maxScore);
-                              onUpdateSubjectGradeConfig(subject.id, (prev) => ({
-                                gradeConfig: {
-                                  ...prev,
-                                  courseworkItems: prev.courseworkItems.map((it) =>
-                                    it.id === item.id ? { ...it, earnedScore: val } : it,
-                                  ),
-                                },
-                              }));
-                            }}
-                            className="w-16 rounded-md border border-slate-300 bg-slate-50 px-2 py-1 font-mono text-xs text-slate-900 tabular-nums focus:border-blue-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                          />
-                          <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                            /{item.maxScore}
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-                  )}
                 </div>
-
-                {/* Expandable Full Dynamic Flow Editor */}
-                {isExpanded && (
-                  <div className="border-t border-slate-200 bg-slate-50/70 p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-950/60">
-                    <SubjectGradeEditor
-                      subject={subject}
-                      collegeConfig={workspace.collegeConfig}
-                      defaultShowStructureEditor
-                      onUpdateGradeConfig={onUpdateSubjectGradeConfig}
-                      onResetToCollege={onResetSubjectGradeToCollege}
-                    />
-                  </div>
-                )}
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       )}
     </section>

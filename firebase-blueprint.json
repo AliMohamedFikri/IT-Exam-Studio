@@ -81,7 +81,7 @@
         "creditHours": { "type": "number" },
         "gradeConfig": {
           "type": "object",
-          "description": "Dynamic per-subject Final Exam and Coursework breakdown with earned scores."
+          "description": "Dynamic per-subject Final Exam and Coursework breakdown with earned scores, optional courseworkMaxCap override, and optional capped bonusItems array (max 20)."
         },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

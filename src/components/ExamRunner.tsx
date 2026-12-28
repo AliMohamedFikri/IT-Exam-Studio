@@ -23,6 +23,7 @@ interface ExamRunnerProps {
   onUpdateSession: (updated: ActiveExamSession) => void;
   onSubmit: (finalSession: ActiveExamSession) => void;
   onExit: () => void;
+  onDiscardSession?: () => void;
 }
 
 type PaletteFilter = 'all' | 'unanswered' | 'flagged';
@@ -33,6 +34,7 @@ export function ExamRunner({
   onUpdateSession,
   onSubmit,
   onExit,
+  onDiscardSession,
 }: ExamRunnerProps) {
   const [paletteFilter, setPaletteFilter] = useState<PaletteFilter>('all');
   const [confirmSubmit, setConfirmSubmit] = useState(false);
@@ -127,10 +129,13 @@ export function ExamRunner({
         <p className="text-slate-600 dark:text-slate-400">No questions available for this session.</p>
         <button
           type="button"
-          onClick={onExit}
-          className="mt-4 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white"
+          onClick={() => {
+            if (onDiscardSession) onDiscardSession();
+            onExit();
+          }}
+          className="mt-4 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
         >
-          Back to Overview
+          Clear &amp; Back to Overview
         </button>
       </div>
     );

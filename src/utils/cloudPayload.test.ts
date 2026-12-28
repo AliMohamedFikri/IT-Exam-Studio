@@ -98,25 +98,31 @@ test('buildCloudProfilePayload persists activeSemesterId & collegeConfig without
   assert.equal(payload.lastSyncedAt, payload.updatedAt);
 });
 
-test('sanitizeCollegeConfig & sanitizeSubjectGradeConfig strip undefined scores cleanly for Firestore', () => {
+test('sanitizeCollegeConfig & sanitizeSubjectGradeConfig strip undefined scores and preserve bonusItems & cap cleanly for Firestore', () => {
   const college = sanitizeCollegeConfig(createDefaultCollegeConfig(), '2026-12-28T00:00:00.000Z');
   const gradeCfg = sanitizeSubjectGradeConfig(
     {
       finalExamLabel: 'Final Exam',
       finalMax: 60,
       finalEarned: 56,
+      courseworkMaxCap: 40,
       courseworkItems: [
         { id: 'cw-midterm', label: 'Midterm Exam', maxScore: 15, earnedScore: 14 },
         { id: 'cw-oral', label: 'Oral Exam', maxScore: 10, earnedScore: undefined },
       ],
+      bonusItems: [{ id: 'bonus/1', label: '2 Assignments bonus', score: 2 }],
     },
     college,
     '2026-12-28T00:00:00.000Z',
   );
 
   assert.equal(gradeCfg.finalEarned, 56);
+  assert.equal(gradeCfg.courseworkMaxCap, 40);
   assert.equal(gradeCfg.courseworkItems[0].earnedScore, 14);
   assert.equal('earnedScore' in gradeCfg.courseworkItems[1], false);
+  assert.deepEqual(gradeCfg.bonusItems, [
+    { id: 'bonus-1', label: '2 Assignments bonus', score: 2 },
+  ]);
 });
 
 test('buildCloudAttemptPayload sanitizes enums, integer bounds, list sizes, and timestamps', () => {

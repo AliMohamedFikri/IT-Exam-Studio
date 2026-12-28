@@ -3,6 +3,7 @@ import {
   CourseworkTemplateItem,
   GpaScaleBand,
   Subject,
+  SubjectBonusItem,
   SubjectGradeConfig,
   SubjectGradeItem,
 } from '../types/exam';
@@ -125,6 +126,7 @@ export function createSubjectGradeConfigFromCollege(
       maxScore: clampScore(item.maxScore, 0, 500),
       earnedScore: undefined,
     })),
+    bonusItems: [],
     updatedAt: nowIso,
   };
 }
@@ -146,6 +148,11 @@ export function normalizeSubjectGradeConfig(
       ? clampScore(raw.finalEarned, 0, finalMax)
       : undefined;
 
+  const courseworkMaxCap =
+    typeof raw.courseworkMaxCap === 'number' && Number.isFinite(raw.courseworkMaxCap)
+      ? clampScore(raw.courseworkMaxCap, 0, 1000)
+      : undefined;
+
   const courseworkItems: SubjectGradeItem[] = Array.isArray(raw.courseworkItems)
     ? raw.courseworkItems.slice(0, 30).map((item, idx) => {
         const maxScore = clampScore(Number(item?.maxScore ?? 0), 0, 500);
@@ -165,11 +172,24 @@ export function normalizeSubjectGradeConfig(
       })
     : createSubjectGradeConfigFromCollege(fallbackCollege).courseworkItems;
 
+  const bonusItems: SubjectBonusItem[] = Array.isArray(raw.bonusItems)
+    ? raw.bonusItems.slice(0, 20).map((item, idx) => ({
+        id:
+          typeof item?.id === 'string' && /^[a-zA-Z0-9_\-]+$/.test(item.id.trim())
+            ? item.id.trim().slice(0, 80)
+            : `bonus-${idx + 1}`,
+        label: String(item?.label ?? '').trim().slice(0, 80) || `Bonus ${idx + 1}`,
+        score: clampScore(Number(item?.score ?? 0), 0, 100),
+      }))
+    : [];
+
   return {
     finalExamLabel: String(raw.finalExamLabel ?? '').trim().slice(0, 80) || fallbackCollege.finalExamLabel || 'Final Exam',
     finalMax,
     ...(finalEarned !== undefined ? { finalEarned } : {}),
+    ...(courseworkMaxCap !== undefined ? { courseworkMaxCap } : {}),
     courseworkItems,
+    bonusItems,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
   };
 }
@@ -191,7 +211,8 @@ export function resolveGpaForPercent(
 export function hasAnySubjectScore(gradeConfig: SubjectGradeConfig): boolean {
   return (
     gradeConfig.finalEarned !== undefined ||
-    gradeConfig.courseworkItems.some((item) => item.earnedScore !== undefined)
+    gradeConfig.courseworkItems.some((item) => item.earnedScore !== undefined) ||
+    (gradeConfig.bonusItems ?? []).some((item) => item.score > 0)
   );
 }
 
@@ -203,6 +224,14 @@ export interface SubjectGradeStats {
   finalLabel: string;
   finalMax: number;
   finalEarned: number | undefined;
+  regularCourseworkMax: number;
+  regularCourseworkEarned: number;
+  courseworkMaxCap: number | undefined;
+  bonusEarned: number;
+  bonusCount: number;
+  courseworkBonusApplied: number;
+  courseworkRawEarned: number;
+  isCourseworkCapped: boolean;
   courseworkMax: number;
   courseworkEarned: number;
   courseworkGradedMax: number;
@@ -211,6 +240,9 @@ export interface SubjectGradeStats {
   totalMax: number;
   totalEarned: number;
   gradedMax: number;
+  isPartialScore: boolean;
+  displayMax: number;
+  ungradedRemaining: number;
   overallPercent: number;
   gradedPercent: number;
   effectivePercent: number;
@@ -232,19 +264,37 @@ export function computeSubjectGradeStats(
     12,
   );
 
-  let courseworkMax = 0;
-  let courseworkEarned = 0;
+  let regularCourseworkMax = 0;
+  let regularCourseworkEarned = 0;
   let courseworkGradedMax = 0;
   let courseworkEnteredCount = 0;
 
   for (const item of cfg.courseworkItems) {
-    courseworkMax += item.maxScore;
+    regularCourseworkMax += item.maxScore;
     if (item.earnedScore !== undefined) {
-      courseworkEarned += item.earnedScore;
+      regularCourseworkEarned += item.earnedScore;
       courseworkGradedMax += item.maxScore;
       courseworkEnteredCount++;
     }
   }
+
+  const bonusItems = cfg.bonusItems ?? [];
+  let bonusEarned = 0;
+  for (const bonus of bonusItems) {
+    bonusEarned += bonus.score;
+  }
+
+  const safeRegularMax = round2(regularCourseworkMax);
+  const safeRegularEarned = round2(regularCourseworkEarned);
+  const safeBonusEarned = round2(bonusEarned);
+
+  const courseworkMax = round2(
+    cfg.courseworkMaxCap !== undefined ? cfg.courseworkMaxCap : safeRegularMax,
+  );
+  const courseworkRawEarned = round2(safeRegularEarned + safeBonusEarned);
+  const courseworkEarned = round2(Math.min(courseworkMax, courseworkRawEarned));
+  const courseworkBonusApplied = round2(Math.max(0, courseworkEarned - safeRegularEarned));
+  const isCourseworkCapped = courseworkRawEarned > courseworkMax;
 
   const finalMax = cfg.finalMax;
   const finalEarned = cfg.finalEarned;
@@ -252,15 +302,19 @@ export function computeSubjectGradeStats(
   const totalEarned = round2((finalEarned ?? 0) + courseworkEarned);
   const gradedMax = round2((finalEarned !== undefined ? finalMax : 0) + courseworkGradedMax);
 
-  const hasAnyScore = finalEarned !== undefined || courseworkEnteredCount > 0;
+  const hasAnyScore =
+    finalEarned !== undefined || courseworkEnteredCount > 0 || safeBonusEarned > 0;
   const isComplete =
     totalMax > 0 &&
     (finalMax === 0 || finalEarned !== undefined) &&
     courseworkEnteredCount === cfg.courseworkItems.length;
 
-  const overallPercent = totalMax > 0 ? round1((totalEarned / totalMax) * 100) : 0;
-  const gradedPercent = gradedMax > 0 ? round1((totalEarned / gradedMax) * 100) : 0;
-  const effectivePercent = isComplete ? overallPercent : gradedPercent;
+  const overallPercent = totalMax > 0 ? round1(Math.min(100, (totalEarned / totalMax) * 100)) : 0;
+  const gradedPercent = gradedMax > 0 ? round1(Math.min(100, (totalEarned / gradedMax) * 100)) : 0;
+  const isPartialScore = !isComplete && hasAnyScore && gradedMax > 0;
+  const displayMax = isPartialScore ? gradedMax : totalMax;
+  const ungradedRemaining = round2(Math.max(0, totalMax - gradedMax));
+  const effectivePercent = isComplete ? overallPercent : gradedMax > 0 ? gradedPercent : overallPercent;
 
   let letterGrade = '—';
   let gpaPoints: number | null = null;
@@ -286,14 +340,25 @@ export function computeSubjectGradeStats(
     finalLabel: cfg.finalExamLabel,
     finalMax,
     finalEarned,
-    courseworkMax: round2(courseworkMax),
-    courseworkEarned: round2(courseworkEarned),
+    regularCourseworkMax: safeRegularMax,
+    regularCourseworkEarned: safeRegularEarned,
+    courseworkMaxCap: cfg.courseworkMaxCap,
+    bonusEarned: safeBonusEarned,
+    bonusCount: bonusItems.length,
+    courseworkBonusApplied,
+    courseworkRawEarned,
+    isCourseworkCapped,
+    courseworkMax,
+    courseworkEarned,
     courseworkGradedMax: round2(courseworkGradedMax),
     courseworkEnteredCount,
     courseworkTotalCount: cfg.courseworkItems.length,
     totalMax,
     totalEarned,
     gradedMax,
+    isPartialScore,
+    displayMax,
+    ungradedRemaining,
     overallPercent,
     gradedPercent,
     effectivePercent,

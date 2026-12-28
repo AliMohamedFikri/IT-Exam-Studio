@@ -86,10 +86,17 @@ export function sanitizeSubjectGradeConfig(
   fallbackNow: string = isoNow(),
 ): SubjectGradeConfig {
   const normalized = normalizeSubjectGradeConfig(gradeConfig, fallbackCollege);
+  const bonusItems = (normalized.bonusItems ?? []).slice(0, 20).map((item, idx) => ({
+    id: safeCloudId(item.id || `bonus-${idx + 1}`, 'bonus'),
+    label: item.label.slice(0, 80) || `Bonus ${idx + 1}`,
+    score: item.score,
+  }));
+
   return compactObject({
     finalExamLabel: normalized.finalExamLabel.slice(0, 80) || 'Final Exam',
     finalMax: normalized.finalMax,
     finalEarned: normalized.finalEarned,
+    courseworkMaxCap: normalized.courseworkMaxCap,
     courseworkItems: normalized.courseworkItems.slice(0, 30).map((item, idx) =>
       compactObject({
         id: safeCloudId(item.id || `cw-${idx + 1}`, 'cw'),
@@ -98,6 +105,7 @@ export function sanitizeSubjectGradeConfig(
         earnedScore: item.earnedScore,
       }),
     ),
+    ...(bonusItems.length > 0 ? { bonusItems } : {}),
     updatedAt: validIso(normalized.updatedAt, fallbackNow),
   });
 }

@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Question } from '../types/exam';
+import { ActiveExamSession, Question } from '../types/exam';
 import {
   countQuestionStats,
   evaluateExam,
   filterAndOrderQuestionIds,
   formatDuration,
+  isActiveSessionValid,
 } from './examEngine';
 
 const SAMPLE_QUESTIONS: Question[] = [
@@ -123,4 +124,28 @@ test('formatDuration formats mm:ss and hh:mm:ss cleanly', () => {
   assert.equal(formatDuration(0), '00:00');
   assert.equal(formatDuration(65), '01:05');
   assert.equal(formatDuration(5400), '1:30:00');
+});
+
+test('isActiveSessionValid rejects sessions with missing questions or deleted subjects', () => {
+  const baseSession: ActiveExamSession = {
+    examId: 'exam-1',
+    subjectId: 'sub-1',
+    subjectName: 'Networks',
+    examTitle: 'Chapter 2',
+    examKind: 'chapter',
+    mode: 'practice',
+    mindFilter: 'all',
+    questionIds: ['q1', 'q2'],
+    answers: {},
+    flaggedIds: [],
+    currentIndex: 0,
+    startedAt: '2026-12-28T00:00:00.000Z',
+    elapsedSeconds: 0,
+    timeLimitSeconds: null,
+  };
+
+  assert.equal(isActiveSessionValid(baseSession, QUESTION_MAP, new Set(['sub-1'])), true);
+  assert.equal(isActiveSessionValid(baseSession, {}, new Set(['sub-1'])), false);
+  assert.equal(isActiveSessionValid(baseSession, QUESTION_MAP, new Set(['other-sub'])), false);
+  assert.equal(isActiveSessionValid(null, QUESTION_MAP, new Set(['sub-1'])), false);
 });

@@ -85,14 +85,18 @@ service cloud.firestore {
           'finalExamLabel',
           'finalMax',
           'finalEarned',
+          'courseworkMaxCap',
           'courseworkItems',
+          'bonusItems',
           'updatedAt'
         ])
         && isStringInRange(cfg.finalExamLabel, 1, 80)
         && cfg.finalMax is number && cfg.finalMax >= 0 && cfg.finalMax <= 1000
         && isOptionalNumber(cfg, 'finalEarned', 0, 1000)
+        && isOptionalNumber(cfg, 'courseworkMaxCap', 0, 1000)
         && cfg.courseworkItems is list && cfg.courseworkItems.size() <= 30
         && (cfg.courseworkItems.size() == 0 || cfg.courseworkItems[0] is map)
+        && (!('bonusItems' in cfg) || (cfg.bonusItems is list && cfg.bonusItems.size() <= 20 && (cfg.bonusItems.size() == 0 || cfg.bonusItems[0] is map)))
         && isOptionalString(cfg, 'updatedAt', 40);
     }
 

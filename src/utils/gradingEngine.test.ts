@@ -206,3 +206,146 @@ test('computeAggregateGradeStats calculates credit-weighted 4.0 GPA across heter
   assert.equal(customBand.letter, 'A-');
   assert.equal(customBand.points, 3.7);
 });
+
+test('bonus items add to earned coursework without inflating denominator (56/60 + 34/40 + 2 bonus = 92/100)', () => {
+  const college = createDefaultCollegeConfig();
+  const dip = makeSubject({
+    gradeConfig: {
+      finalExamLabel: 'Final Exam',
+      finalMax: 60,
+      finalEarned: 56,
+      courseworkItems: [
+        { id: 'cw-midterm', label: 'Midterm Exam', maxScore: 15, earnedScore: 11 },
+        { id: 'cw-oral', label: 'Oral Exam', maxScore: 10, earnedScore: 8 },
+        { id: 'cw-quiz', label: 'Practical Quiz', maxScore: 5, earnedScore: 5 },
+        { id: 'cw-code', label: 'Code Tasks', maxScore: 3, earnedScore: 3 },
+        { id: 'cw-proj', label: 'Practical project', maxScore: 7, earnedScore: 7 },
+      ],
+      bonusItems: [{ id: 'bonus-1', label: '2 Assignments bonus', score: 2 }],
+    },
+  });
+
+  const stats = computeSubjectGradeStats(dip, college);
+  assert.equal(stats.regularCourseworkMax, 40);
+  assert.equal(stats.regularCourseworkEarned, 34);
+  assert.equal(stats.bonusEarned, 2);
+  assert.equal(stats.courseworkBonusApplied, 2);
+  assert.equal(stats.courseworkMax, 40);
+  assert.equal(stats.courseworkEarned, 36);
+  assert.equal(stats.isCourseworkCapped, false);
+  assert.equal(stats.totalMax, 100);
+  assert.equal(stats.totalEarned, 92);
+  assert.equal(stats.effectivePercent, 92);
+  assert.equal(stats.letterGrade, 'A');
+  assert.equal(stats.gpaPoints, 4.0);
+  assert.equal(stats.isComplete, true);
+  assert.equal(stats.status, 'passed');
+});
+
+test('bonus items strictly cap coursework at courseworkMax (and support optional courseworkMaxCap override)', () => {
+  const college = createDefaultCollegeConfig();
+
+  // 39/40 + 2 bonus -> capped at 40/40
+  const capped = makeSubject({
+    gradeConfig: {
+      finalExamLabel: 'Final Exam',
+      finalMax: 60,
+      finalEarned: 56,
+      courseworkItems: [
+        { id: 'cw-midterm', label: 'Midterm Exam', maxScore: 15, earnedScore: 14 },
+        { id: 'cw-oral', label: 'Oral Exam', maxScore: 10, earnedScore: 10 },
+        { id: 'cw-practical', label: 'Practical Exam', maxScore: 15, earnedScore: 15 },
+      ],
+      bonusItems: [{ id: 'bonus-1', label: '2 Assignments bonus', score: 2 }],
+    },
+  });
+
+  const cappedStats = computeSubjectGradeStats(capped, college);
+  assert.equal(cappedStats.regularCourseworkEarned, 39);
+  assert.equal(cappedStats.courseworkRawEarned, 41);
+  assert.equal(cappedStats.courseworkEarned, 40);
+  assert.equal(cappedStats.courseworkBonusApplied, 1);
+  assert.equal(cappedStats.isCourseworkCapped, true);
+  assert.equal(cappedStats.totalMax, 100);
+  assert.equal(cappedStats.totalEarned, 96);
+  assert.equal(cappedStats.effectivePercent, 96);
+
+  // Regular items sum to 45, optional cap override set to 40
+  const overridden = makeSubject({
+    gradeConfig: {
+      finalExamLabel: 'Final Exam',
+      finalMax: 60,
+      courseworkMaxCap: 40,
+      finalEarned: 50,
+      courseworkItems: [
+        { id: 'cw-midterm', label: 'Midterm Exam', maxScore: 20, earnedScore: 19 },
+        { id: 'cw-oral', label: 'Oral Exam', maxScore: 10, earnedScore: 10 },
+        { id: 'cw-practical', label: 'Practical Exam', maxScore: 15, earnedScore: 14 },
+      ],
+      bonusItems: [{ id: 'bonus-1', label: 'Extra task', score: 3 }],
+    },
+  });
+  const overrideStats = computeSubjectGradeStats(overridden, college);
+  assert.equal(overrideStats.regularCourseworkMax, 45);
+  assert.equal(overrideStats.courseworkMax, 40);
+  assert.equal(overrideStats.courseworkEarned, 40);
+  assert.equal(overrideStats.isCourseworkCapped, true);
+  assert.equal(overrideStats.totalMax, 100);
+  assert.equal(overrideStats.totalEarned, 90);
+});
+
+test('partial coursework with bonus clamps gradedPercent at 100% and optional bonus never blocks completion', () => {
+  const college = createDefaultCollegeConfig();
+  const partialWithBonus = makeSubject({
+    gradeConfig: {
+      finalExamLabel: 'Final Exam',
+      finalMax: 60,
+      courseworkItems: [
+        { id: 'cw-midterm', label: 'Midterm Exam', maxScore: 15, earnedScore: 15 },
+        { id: 'cw-oral', label: 'Oral Exam', maxScore: 10 },
+        { id: 'cw-practical', label: 'Practical Exam', maxScore: 15 },
+      ],
+      bonusItems: [{ id: 'bonus-1', label: 'Participation bonus', score: 2 }],
+    },
+  });
+
+  const stats = computeSubjectGradeStats(partialWithBonus, college);
+  assert.equal(stats.isComplete, false);
+  assert.equal(stats.isPartialScore, true);
+  assert.equal(stats.gradedMax, 15);
+  assert.equal(stats.displayMax, 15);
+  assert.equal(stats.ungradedRemaining, 85);
+  assert.equal(stats.gradedPercent, 100);
+  assert.equal(stats.effectivePercent, 100);
+  assert.equal(stats.status, 'in-progress');
+});
+
+test('partial coursework-only subject (CW 37/40, Final empty) exposes displayMax 40 and 60 ungraded remaining', () => {
+  const college = createDefaultCollegeConfig();
+  const net = makeSubject({
+    id: 'sub-net',
+    name: 'Network & Wireless',
+    gradeConfig: {
+      finalExamLabel: 'Final Exam',
+      finalMax: 60,
+      courseworkItems: [
+        { id: 'cw-midterm', label: 'Midterm Exam', maxScore: 15, earnedScore: 14 },
+        { id: 'cw-oral', label: 'Oral Exam', maxScore: 10, earnedScore: 9 },
+        { id: 'cw-practical', label: 'Practical Exam', maxScore: 15, earnedScore: 14 },
+      ],
+    },
+  });
+
+  const stats = computeSubjectGradeStats(net, college);
+  assert.equal(stats.totalEarned, 37);
+  assert.equal(stats.totalMax, 100);
+  assert.equal(stats.gradedMax, 40);
+  assert.equal(stats.isPartialScore, true);
+  assert.equal(stats.displayMax, 40);
+  assert.equal(stats.ungradedRemaining, 60);
+  assert.equal(stats.effectivePercent, 92.5);
+  assert.equal(stats.letterGrade, 'A');
+  assert.equal(stats.gpaPoints, 4.0);
+  assert.equal(stats.status, 'in-progress');
+});
+
