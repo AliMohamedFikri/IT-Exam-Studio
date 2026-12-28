@@ -5,7 +5,8 @@ import {
   normalizeWorkspaceState,
 } from './workspaceStore';
 
-const WORKSPACE_KEY = 'it-exam-studio:workspace:v1';
+const WORKSPACE_KEY = 'it-exam-studio:workspace:v2';
+const LEGACY_WORKSPACE_KEY = 'it-exam-studio:workspace:v1';
 const SESSION_KEY = 'dip-exam-studio:active-session:v1';
 const HISTORY_KEY = 'dip-exam-studio:history:v1';
 const THEME_KEY = 'dip-exam-studio:theme:v1';
@@ -23,6 +24,8 @@ function canUseStorage(): boolean {
 export function loadWorkspace(): WorkspaceState {
   if (!canUseStorage()) return createInitialWorkspace();
   try {
+    // Discard obsolete v1 seeded workspace key so old Grade 1–4 seeds never reappear
+    window.localStorage.removeItem(LEGACY_WORKSPACE_KEY);
     const raw = window.localStorage.getItem(WORKSPACE_KEY);
     if (!raw) {
       return createInitialWorkspace();
@@ -39,6 +42,18 @@ export function loadWorkspace(): WorkspaceState {
     return normalizeWorkspaceState(parsed);
   } catch {
     return createInitialWorkspace();
+  }
+}
+
+export function clearLocalWorkspaceStorage(): void {
+  if (!canUseStorage()) return;
+  try {
+    window.localStorage.removeItem(LEGACY_WORKSPACE_KEY);
+    window.localStorage.removeItem(WORKSPACE_KEY);
+    window.localStorage.removeItem(SESSION_KEY);
+    window.localStorage.removeItem(HISTORY_KEY);
+  } catch {
+    // Ignore storage errors gracefully
   }
 }
 

@@ -10,6 +10,7 @@ import {
   LogOut,
   Moon,
   Sun,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import {
@@ -47,6 +48,7 @@ interface SettingsViewProps {
   onCheckSync: () => void;
   onSaveCollegeConfig: (nextConfig: CollegeGradingConfig, applyToUngraded: boolean) => void;
   onApplyBackup: (envelope: WorkspaceBackupEnvelope, mode: 'merge' | 'replace') => void;
+  onResetWorkspace: () => Promise<void> | void;
 }
 
 export function SettingsView({
@@ -63,11 +65,14 @@ export function SettingsView({
   onCheckSync,
   onSaveCollegeConfig,
   onApplyBackup,
+  onResetWorkspace,
 }: SettingsViewProps) {
   const [validation, setValidation] = useState<BackupValidationResult | null>(null);
   const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [confirmReplace, setConfirmReplace] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
   const [copiedHost, setCopiedHost] = useState(false);
   const [copiedRules, setCopiedRules] = useState(false);
 
@@ -463,6 +468,28 @@ export function SettingsView({
         )}
       </section>
 
+      {/* Reset Workspace */}
+      <section className="flex flex-col justify-between gap-4 rounded-2xl border border-red-200 bg-white p-6 sm:flex-row sm:items-center dark:border-red-900/60 dark:bg-slate-900">
+        <div>
+          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+            Reset Workspace
+          </h2>
+          <p className="mt-1 max-w-xl text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            Clear all Grades, Semesters, Subjects, Grade Status entries, Exams, Questions, and Attempt History, and reset College Settings to default (60 Final + 40 Coursework = 100 pts).
+            {authUser ? ' This will also delete your synced workspace data in Cloud Firestore.' : ''}
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={isResetting}
+          onClick={() => setConfirmReset(true)}
+          className="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-red-300 bg-red-50 px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300 dark:hover:bg-red-900/60"
+        >
+          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+          {isResetting ? 'Resetting…' : 'Reset Workspace'}
+        </button>
+      </section>
+
       {confirmReplace && (
         <ConfirmModal
           title="Replace entire workspace?"
@@ -471,6 +498,33 @@ export function SettingsView({
           destructive
           onCancel={() => setConfirmReplace(false)}
           onConfirm={executeImport}
+        />
+      )}
+
+      {confirmReset && (
+        <ConfirmModal
+          title="Reset entire workspace?"
+          description={
+            authUser
+              ? 'This permanently removes all Grades, Semesters, Subjects, Grade Status scores, Exams, Questions, and Attempt History locally and from your synced Cloud Firestore account, and restores default College Settings (60 Final + 40 Coursework = 100 pts).'
+              : 'This permanently removes all local Grades, Semesters, Subjects, Grade Status scores, Exams, Questions, and Attempt History, and restores default College Settings (60 Final + 40 Coursework = 100 pts).'
+          }
+          confirmLabel={isResetting ? 'Resetting…' : 'Reset Everything'}
+          destructive
+          onCancel={() => setConfirmReset(false)}
+          onConfirm={() => {
+            setConfirmReset(false);
+            setIsResetting(true);
+            Promise.resolve(onResetWorkspace())
+              .then(() => {
+                setStatusMessage(
+                  authUser
+                    ? 'Workspace cleared locally and in Cloud Firestore.'
+                    : 'Local workspace reset to empty.',
+                );
+              })
+              .finally(() => setIsResetting(false));
+          }}
         />
       )}
     </div>

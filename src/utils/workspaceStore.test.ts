@@ -18,6 +18,7 @@ import {
   moveSubject,
   normalizeAttemptHistory,
   parseAndValidateBackup,
+  pruneEmptyLegacySeededHierarchy,
   removeQuestionFromExam,
   resetSubjectGradeToCollege,
   resolveActiveSemester,
@@ -326,3 +327,67 @@ test('backup import strips legacy built-in/v1 fields, normalizes grades/GPA conf
   const afterDelGrade = deleteGrade(replaced.workspace, customGrade.grade.id);
   assert.equal(afterDelGrade.subjects.some((s) => s.name === 'AI Systems'), false);
 });
+
+test('pruneEmptyLegacySeededHierarchy removes only empty seeded Grade 1–4 / Sem 1–2 shells and keeps populated or custom grades', () => {
+  const base = createInitialWorkspace('2026-12-28T00:00:00.000Z');
+  const seededWs = {
+    ...base,
+    activeSemesterId: 'sem-1-1',
+    grades: [
+      { id: 'grade-1', name: '1st Grade', order: 0 },
+      { id: 'grade-2', name: '2nd Grade', order: 1 },
+      { id: 'grade-3', name: '3rd Grade', order: 2 },
+      { id: 'grade-4', name: '4th Grade', order: 3 },
+      { id: 'grade-custom-1', name: 'Masters', order: 4 },
+    ],
+    semesters: [
+      { id: 'sem-1-1', gradeId: 'grade-1', name: 'Semester 1', order: 0 },
+      { id: 'sem-1-2', gradeId: 'grade-1', name: 'Semester 2', order: 1 },
+      { id: 'sem-2-1', gradeId: 'grade-2', name: 'Semester 1', order: 0 },
+      { id: 'sem-2-2', gradeId: 'grade-2', name: 'Semester 2', order: 1 },
+      { id: 'sem-3-1', gradeId: 'grade-3', name: 'Semester 1', order: 0 },
+      { id: 'sem-3-2', gradeId: 'grade-3', name: 'Semester 2', order: 1 },
+      { id: 'sem-4-1', gradeId: 'grade-4', name: 'Semester 1', order: 0 },
+      { id: 'sem-4-2', gradeId: 'grade-4', name: 'Semester 2', order: 1 },
+    ],
+  };
+
+  // All 4 seeded grades empty -> removed, custom empty grade stays untouched
+  const allEmpty = pruneEmptyLegacySeededHierarchy(seededWs);
+  assert.deepEqual(allEmpty.removedGradeIds, ['grade-1', 'grade-2', 'grade-3', 'grade-4']);
+  assert.equal(allEmpty.removedSemesterIds.length, 8);
+  assert.deepEqual(
+    allEmpty.ws.grades.map((g) => g.id),
+    ['grade-custom-1'],
+  );
+  assert.equal(allEmpty.ws.activeSemesterId, undefined);
+
+  // Add a real subject to sem-4-1 -> grade-4 & sem-4-1 must survive, others pruned
+  const withSubject = addSubject(seededWs, {
+    semesterId: 'sem-4-1',
+    name: 'Computer Vision',
+    code: 'CS 402',
+  }).ws;
+  const partial = pruneEmptyLegacySeededHierarchy(withSubject);
+  assert.deepEqual(partial.removedGradeIds, ['grade-1', 'grade-2', 'grade-3']);
+  assert.deepEqual(partial.removedSemesterIds, [
+    'sem-1-1',
+    'sem-1-2',
+    'sem-2-1',
+    'sem-2-2',
+    'sem-3-1',
+    'sem-3-2',
+    'sem-4-2',
+  ]);
+  assert.deepEqual(
+    partial.ws.grades.map((g) => g.id),
+    ['grade-4', 'grade-custom-1'],
+  );
+  assert.deepEqual(
+    partial.ws.semesters.map((s) => s.id),
+    ['sem-4-1'],
+  );
+  assert.equal(partial.ws.activeSemesterId, 'sem-4-1');
+  assert.equal(partial.ws.subjects.length, 1);
+});
+

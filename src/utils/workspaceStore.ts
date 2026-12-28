@@ -24,6 +24,18 @@ export function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${rand}`;
 }
 
+export const LEGACY_SEEDED_GRADE_IDS = new Set(['grade-1', 'grade-2', 'grade-3', 'grade-4']);
+export const LEGACY_SEEDED_SEMESTER_IDS = new Set([
+  'sem-1-1',
+  'sem-1-2',
+  'sem-2-1',
+  'sem-2-2',
+  'sem-3-1',
+  'sem-3-2',
+  'sem-4-1',
+  'sem-4-2',
+]);
+
 export function createInitialWorkspace(nowIso: string = new Date().toISOString()): WorkspaceState {
   return {
     schemaVersion: 2,
@@ -34,6 +46,61 @@ export function createInitialWorkspace(nowIso: string = new Date().toISOString()
     subjects: [],
     customQuestions: [],
     customExams: [],
+  };
+}
+
+/**
+ * Safely strips leftover empty legacy seeded grades (`grade-1`..`grade-4`)
+ * and semesters (`sem-1-1`..`sem-4-2`) that contain zero subjects, while
+ * preserving any populated seeded nodes and all custom user-created grades.
+ */
+export function pruneEmptyLegacySeededHierarchy(ws: WorkspaceState): {
+  ws: WorkspaceState;
+  removedGradeIds: string[];
+  removedSemesterIds: string[];
+} {
+  const occupiedSemesterIds = new Set(ws.subjects.map((sub) => sub.semesterId));
+  const removedSemesterIds: string[] = [];
+  const nextSemesters: Semester[] = [];
+
+  for (const sem of ws.semesters) {
+    if (LEGACY_SEEDED_SEMESTER_IDS.has(sem.id) && !occupiedSemesterIds.has(sem.id)) {
+      removedSemesterIds.push(sem.id);
+    } else {
+      nextSemesters.push(sem);
+    }
+  }
+
+  const remainingGradeIds = new Set(nextSemesters.map((sem) => sem.gradeId));
+  const removedGradeIds: string[] = [];
+  const nextGrades: Grade[] = [];
+
+  for (const grade of ws.grades) {
+    if (LEGACY_SEEDED_GRADE_IDS.has(grade.id) && !remainingGradeIds.has(grade.id)) {
+      removedGradeIds.push(grade.id);
+    } else {
+      nextGrades.push(grade);
+    }
+  }
+
+  if (removedGradeIds.length === 0 && removedSemesterIds.length === 0) {
+    return { ws, removedGradeIds, removedSemesterIds };
+  }
+
+  const nextActiveSemesterId =
+    ws.activeSemesterId && nextSemesters.some((s) => s.id === ws.activeSemesterId)
+      ? ws.activeSemesterId
+      : nextSemesters[0]?.id;
+
+  return {
+    ws: {
+      ...ws,
+      activeSemesterId: nextActiveSemesterId,
+      grades: normalizeOrder(nextGrades),
+      semesters: nextSemesters,
+    },
+    removedGradeIds,
+    removedSemesterIds,
   };
 }
 

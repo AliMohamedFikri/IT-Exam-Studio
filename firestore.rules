@@ -294,7 +294,10 @@ service cloud.firestore {
           'activeSemesterId',
           'collegeConfig',
           'lastSyncedAt',
-          'updatedAt'
+          'updatedAt',
+          'shareScoresOnLeaderboard',
+          'deletedBuiltInExamIds',
+          'deletedBuiltInQuestionIds'
         ]);
       allow delete: if isValidId(uid) && isVerified() && isOwner(uid);
 
@@ -336,7 +339,8 @@ service cloud.firestore {
             'creditHours',
             'gradeConfig',
             'createdAt',
-            'updatedAt'
+            'updatedAt',
+            'isBuiltInDip'
           ]);
         allow delete: if isValidId(subjectId) && isVerified() && isOwner(uid);
       }
@@ -348,7 +352,7 @@ service cloud.firestore {
         allow update: if isValidId(examId) && isVerified() && isOwner(uid) && isValidExam(incoming(), uid)
           && incoming().id == existing().id
           && incoming().ownerUid == existing().ownerUid
-          && incoming().diff(existing()).affectedKeys().hasOnly(['subjectId', 'kind', 'title', 'subtitle', 'recommendedMinutes', 'questionIds', 'chapter', 'finalIndex', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['subjectId', 'kind', 'title', 'subtitle', 'recommendedMinutes', 'questionIds', 'chapter', 'finalIndex', 'updatedAt', 'isBuiltIn']);
         allow delete: if isValidId(examId) && isVerified() && isOwner(uid);
       }
 
@@ -359,7 +363,7 @@ service cloud.firestore {
         allow update: if isValidId(questionId) && isVerified() && isOwner(uid) && isValidQuestion(incoming(), uid)
           && incoming().id == existing().id
           && incoming().ownerUid == existing().ownerUid
-          && incoming().diff(existing()).affectedKeys().hasOnly(['subjectId', 'chapter', 'topic', 'format', 'category', 'mindStyle', 'stem', 'options', 'correctIndex', 'explanation', 'examTip', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['subjectId', 'chapter', 'topic', 'format', 'category', 'mindStyle', 'stem', 'options', 'correctIndex', 'explanation', 'examTip', 'updatedAt', 'folderId']);
         allow delete: if isValidId(questionId) && isVerified() && isOwner(uid);
       }
 

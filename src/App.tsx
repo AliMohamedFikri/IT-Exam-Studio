@@ -28,6 +28,7 @@ import {
 } from './utils/examEngine';
 import { createDefaultCollegeConfig, hasAnySubjectScore } from './utils/gradingEngine';
 import {
+  clearLocalWorkspaceStorage,
   loadActiveSession,
   loadAttemptHistory,
   loadSidebarCollapsed,
@@ -49,6 +50,7 @@ import {
   countGradeDeleteImpact,
   countSemesterDeleteImpact,
   countSubjectDeleteImpact,
+  createInitialWorkspace,
   deleteExam,
   deleteGrade,
   deleteSemester,
@@ -62,6 +64,7 @@ import {
   moveSemester,
   moveSubject,
   moveSubjectOrder,
+  pruneEmptyLegacySeededHierarchy,
   renameGrade,
   renameSemester,
   resetSubjectGradeToCollege,
@@ -88,9 +91,11 @@ import {
 } from './lib/firebase';
 import {
   CloudWorkspaceSnapshot,
+  deleteCloudHierarchyIds,
   pullCloudWorkspace,
   pushCloudWorkspace,
   recordAttemptInCloud,
+  resetCloudWorkspace,
 } from './lib/cloudService';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
 import { DashboardView } from './components/DashboardView';
@@ -219,17 +224,52 @@ export default function App() {
       setIsSyncing(true);
       setSyncNotice(null);
       try {
-        const snapshot = await pullCloudWorkspace(user.uid);
+        let snapshot = await pullCloudWorkspace(user.uid);
         syncedHistoryIdsRef.current = new Set(snapshot.history.map((h) => h.id));
+
+        // Automatically remove leftover empty legacy seeded Grade 1–4 & Sem 1–2 shells from Cloud
+        const cloudPruned = pruneEmptyLegacySeededHierarchy(snapshot.workspace);
+        if (
+          cloudPruned.removedGradeIds.length > 0 ||
+          cloudPruned.removedSemesterIds.length > 0
+        ) {
+          await deleteCloudHierarchyIds(user.uid, {
+            gradeIds: cloudPruned.removedGradeIds,
+            semesterIds: cloudPruned.removedSemesterIds,
+          });
+          snapshot = {
+            ...snapshot,
+            workspace: cloudPruned.ws,
+            exists:
+              Boolean(snapshot.profile) ||
+              cloudPruned.ws.grades.length > 0 ||
+              cloudPruned.ws.subjects.length > 0 ||
+              cloudPruned.ws.customExams.length > 0 ||
+              snapshot.history.length > 0,
+          };
+        }
+
+        const localPruned = pruneEmptyLegacySeededHierarchy(localWs);
+        const effectiveLocalWs = localPruned.ws;
+        if (
+          localPruned.removedGradeIds.length > 0 ||
+          localPruned.removedSemesterIds.length > 0
+        ) {
+          setWorkspace(effectiveLocalWs);
+        }
+
         if (snapshot.profile) {
-          setProfile(snapshot.profile);
+          setProfile({
+            ...snapshot.profile,
+            activeSemesterId: snapshot.workspace.activeSemesterId,
+          });
         } else {
           setProfile({
             uid: user.uid,
             displayName: user.displayName ?? 'Student',
             photoURL: user.photoURL ?? undefined,
-            activeSemesterId: localWs.activeSemesterId,
-            collegeConfig: localWs.collegeConfig,
+            activeSemesterId: effectiveLocalWs.activeSemesterId,
+            collegeConfig: effectiveLocalWs.collegeConfig,
             updatedAt: new Date().toISOString(),
           });
         }
@@ -244,7 +284,7 @@ export default function App() {
             customQuestions: [],
             customExams: [],
           };
-          const diff = computeSyncDiff(localWs, localHist, emptyWs, []);
+          const diff = computeSyncDiff(effectiveLocalWs, localHist, emptyWs, []);
           if (hasSyncChanges(diff)) {
             setPendingCloudSnapshot(snapshot);
             setPendingDiffReport(diff);
@@ -252,19 +292,28 @@ export default function App() {
           return;
         }
 
-        const diff = computeSyncDiff(localWs, localHist, snapshot.workspace, snapshot.history);
+        const diff = computeSyncDiff(
+          effectiveLocalWs,
+          localHist,
+          snapshot.workspace,
+          snapshot.history,
+        );
         if (hasSyncChanges(diff)) {
           setPendingCloudSnapshot(snapshot);
           setPendingDiffReport(diff);
         } else {
           const syncedAt = new Date().toISOString();
-          lastSyncedDigestRef.current = computeAutoSyncDigest(localWs, localHist);
+          lastSyncedDigestRef.current = computeAutoSyncDigest(effectiveLocalWs, localHist);
           setSyncMeta({ lastSyncedAt: syncedAt, lastSyncedUid: user.uid });
-          const msg = 'Already up to date with Cloud Firestore.';
+          const removedSeedCount = cloudPruned.removedGradeIds.length;
+          const msg =
+            removedSeedCount > 0
+              ? `Removed ${removedSeedCount} empty legacy seeded ${removedSeedCount === 1 ? 'grade' : 'grades'} and synced with Cloud Firestore.`
+              : 'Already up to date with Cloud Firestore.';
           setSyncNotice({ tone: 'info', message: msg });
           window.setTimeout(() => {
             setSyncNotice((prev) => (prev?.message === msg ? null : prev));
-          }, 3000);
+          }, 4000);
         }
       } catch (error) {
         setSyncNotice({
@@ -430,6 +479,66 @@ export default function App() {
       setSyncNotice((prev) => (prev?.message === msg ? null : prev));
     }, 3000);
   }, []);
+
+  const handleResetWorkspace = useCallback(async () => {
+    const freshWs = createInitialWorkspace();
+    clearLocalWorkspaceStorage();
+    setWorkspace(freshWs);
+    setHistory([]);
+    setActiveSession(null);
+    setViewedAttempt(null);
+    setSelectedSetupExam(null);
+    setActiveSubjectId(null);
+    setPendingCloudSnapshot(null);
+    setPendingDiffReport(null);
+    setView('dashboard');
+
+    if (firebaseUser) {
+      setIsSyncing(true);
+      try {
+        const activeProfile: UserProfile = profile ?? {
+          uid: firebaseUser.uid,
+          displayName: firebaseUser.displayName ?? 'Student',
+          photoURL: firebaseUser.photoURL ?? undefined,
+          updatedAt: new Date().toISOString(),
+        };
+        const syncedAt = await resetCloudWorkspace(
+          firebaseUser.uid,
+          { displayName: activeProfile.displayName, photoURL: activeProfile.photoURL },
+          freshWs,
+        );
+        syncedHistoryIdsRef.current = new Set();
+        lastSyncedDigestRef.current = computeAutoSyncDigest(freshWs, []);
+        setProfile({
+          ...activeProfile,
+          activeSemesterId: undefined,
+          collegeConfig: freshWs.collegeConfig,
+          lastSyncedAt: syncedAt,
+          updatedAt: syncedAt,
+        });
+        setSyncMeta({ lastSyncedAt: syncedAt, lastSyncedUid: firebaseUser.uid });
+        const msg = 'Workspace cleared locally and in Cloud Firestore.';
+        setSyncNotice({ tone: 'info', message: msg });
+        window.setTimeout(() => {
+          setSyncNotice((prev) => (prev?.message === msg ? null : prev));
+        }, 4000);
+      } catch (error) {
+        setSyncNotice({
+          tone: 'error',
+          message: formatSyncError(error),
+          showDiagnosticsLink: true,
+        });
+      } finally {
+        setIsSyncing(false);
+      }
+    } else {
+      const msg = 'Local workspace cleared to start fresh.';
+      setSyncNotice({ tone: 'info', message: msg });
+      window.setTimeout(() => {
+        setSyncNotice((prev) => (prev?.message === msg ? null : prev));
+      }, 3000);
+    }
+  }, [firebaseUser, profile, computeAutoSyncDigest]);
 
   const handleConfirmSync = useCallback(
     async (choices: Record<string, SyncResolutionChoice>, defaultChoice: SyncResolutionChoice) => {
@@ -876,6 +985,7 @@ export default function App() {
                   setView('dashboard');
                 }
               }}
+              onResetWorkspace={handleResetWorkspace}
             />
           )}
 

@@ -566,3 +566,95 @@ export async function recordAttemptInCloud(uid: string, attempt: ExamAttemptReco
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
+
+export async function deleteCloudHierarchyIds(
+  uid: string,
+  ids: { gradeIds: string[]; semesterIds: string[] },
+): Promise<void> {
+  const basePath = `users/${uid}`;
+  const database = requireDb();
+
+  const semOps: BatchOp[] = ids.semesterIds.map((rawId) => {
+    const id = safeId(rawId, 'sem');
+    return {
+      kind: 'delete',
+      path: `${basePath}/semesters/${id}`,
+      ref: doc(database, 'users', uid, 'semesters', id),
+    };
+  });
+
+  const gradeOps: BatchOp[] = ids.gradeIds.map((rawId) => {
+    const id = safeId(rawId, 'grade');
+    return {
+      kind: 'delete',
+      path: `${basePath}/grades/${id}`,
+      ref: doc(database, 'users', uid, 'grades', id),
+    };
+  });
+
+  await commitGroup(semOps, OperationType.DELETE, `${basePath}/semesters`);
+  await commitGroup(gradeOps, OperationType.DELETE, `${basePath}/grades`);
+}
+
+export async function resetCloudWorkspace(
+  uid: string,
+  profile: { displayName: string; photoURL?: string },
+  freshWorkspace: WorkspaceState,
+): Promise<string> {
+  const now = isoNow();
+  const basePath = `users/${uid}`;
+  const database = requireDb();
+
+  const [gradesSnap, semSnap, subSnap, examSnap, qSnap, histSnap] = await Promise.all([
+    guardedFirestoreOp(OperationType.LIST, `${basePath}/grades`, () =>
+      getDocs(query(collection(database, 'users', uid, 'grades'), limit(500))),
+    ),
+    guardedFirestoreOp(OperationType.LIST, `${basePath}/semesters`, () =>
+      getDocs(query(collection(database, 'users', uid, 'semesters'), limit(500))),
+    ),
+    guardedFirestoreOp(OperationType.LIST, `${basePath}/subjects`, () =>
+      getDocs(query(collection(database, 'users', uid, 'subjects'), limit(500))),
+    ),
+    guardedFirestoreOp(OperationType.LIST, `${basePath}/exams`, () =>
+      getDocs(query(collection(database, 'users', uid, 'exams'), limit(500))),
+    ),
+    guardedFirestoreOp(OperationType.LIST, `${basePath}/questions`, () =>
+      getDocs(query(collection(database, 'users', uid, 'questions'), limit(2000))),
+    ),
+    guardedFirestoreOp(OperationType.LIST, `${basePath}/history`, () =>
+      getDocs(query(collection(database, 'users', uid, 'history'), limit(500))),
+    ),
+  ]);
+
+  const toDeletes = (colName: string, docs: typeof gradesSnap.docs): BatchOp[] =>
+    docs.map((d) => ({
+      kind: 'delete',
+      path: `${basePath}/${colName}/${d.id}`,
+      ref: doc(database, 'users', uid, colName, d.id),
+    }));
+
+  await commitGroup(toDeletes('history', histSnap.docs), OperationType.DELETE, `${basePath}/history`);
+  await commitGroup(toDeletes('questions', qSnap.docs), OperationType.DELETE, `${basePath}/questions`);
+  await commitGroup(toDeletes('exams', examSnap.docs), OperationType.DELETE, `${basePath}/exams`);
+  await commitGroup(toDeletes('subjects', subSnap.docs), OperationType.DELETE, `${basePath}/subjects`);
+  await commitGroup(toDeletes('semesters', semSnap.docs), OperationType.DELETE, `${basePath}/semesters`);
+  await commitGroup(toDeletes('grades', gradesSnap.docs), OperationType.DELETE, `${basePath}/grades`);
+
+  const safeCollege = sanitizeCollegeConfig(freshWorkspace.collegeConfig, now);
+  const profilePayload = buildCloudProfilePayload(
+    uid,
+    {
+      ...profile,
+      activeSemesterId: undefined,
+      collegeConfig: safeCollege,
+      lastSyncedAt: now,
+    },
+    now,
+  );
+  await guardedFirestoreOp(OperationType.WRITE, basePath, () =>
+    setDoc(doc(database, 'users', uid), profilePayload),
+  );
+
+  return now;
+}
+
