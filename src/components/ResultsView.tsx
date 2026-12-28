@@ -8,6 +8,7 @@ import {
   resolveQuestions,
 } from '../utils/examEngine';
 import { QuestionDiagram } from './QuestionDiagram';
+import { formatTranslation, useLanguage } from '../i18n/LanguageContext';
 
 interface ResultsViewProps {
   attempt: ExamAttemptRecord;
@@ -27,7 +28,7 @@ function BreakdownSection({ title, rows }: { title: string; rows: BreakdownRow[]
           <div key={row.key} className="space-y-1">
             <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
               <span className="font-medium text-slate-700 dark:text-slate-300">{row.label}</span>
-              <span className="font-mono text-slate-600 dark:text-slate-400">
+              <span dir="ltr" className="font-mono text-slate-600 dark:text-slate-400">
                 {row.correct}/{row.total} ({row.accuracy}%)
               </span>
             </div>
@@ -56,6 +57,7 @@ export function ResultsView({
   onRetakeMissed,
   onBackToOverview,
 }: ResultsViewProps) {
+  const { t } = useLanguage();
   const [filter, setFilter] = useState<ReviewFilter>('missed');
   const { summary } = attempt;
   const allQs = resolveQuestions(attempt.questionIds, questionMap);
@@ -77,27 +79,31 @@ export function ResultsView({
         <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
           <div className="space-y-2">
             <p className="text-xs font-semibold text-blue-700 dark:text-blue-400">
-              Exam Results · {attempt.mode === 'practice' ? 'Practice Mode' : 'Timed Exam Mode'}
+              {t('resultsTitle')} · {attempt.mode === 'practice' ? t('practiceMode') : t('timedExamMode')}
             </p>
             <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
               {attempt.examTitle}
             </h1>
             <p className="text-sm text-slate-600 tabular-nums dark:text-slate-400">
-              Duration {formatDuration(attempt.durationSeconds)} · {summary.correctCount} correct ·{' '}
-              {summary.incorrectCount} incorrect · {summary.unansweredCount} unanswered
+              {formatTranslation(t('durationSummary'), {
+                duration: formatDuration(attempt.durationSeconds),
+                correct: summary.correctCount,
+                incorrect: summary.incorrectCount,
+                unanswered: summary.unansweredCount,
+              })}
             </p>
           </div>
 
           <div className="flex flex-col items-start md:items-end">
-            <span className="font-display text-5xl font-bold text-slate-900 tabular-nums dark:text-slate-100">
+            <span dir="ltr" className="font-display text-5xl font-bold text-slate-900 tabular-nums dark:text-slate-100">
               {summary.scorePercent}%
             </span>
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
               {summary.scorePercent >= 85
-                ? 'Strong Mastery'
+                ? t('strongMastery')
                 : summary.scorePercent >= 70
-                ? 'Solid Pass — tighten traps'
-                : 'Needs Focused Review'}
+                ? t('solidPass')
+                : t('needsReview')}
             </span>
           </div>
         </div>
@@ -107,12 +113,15 @@ export function ResultsView({
             <button
               type="button"
               onClick={() =>
-                onRetakeMissed(summary.missedIds, `Missed Review: ${attempt.examTitle}`)
+                onRetakeMissed(
+                  summary.missedIds,
+                  formatTranslation(t('missedReviewPrefix'), { title: attempt.examTitle }),
+                )
               }
               className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
             >
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
-              Retake Missed ({summary.missedIds.length})
+              {formatTranslation(t('retakeMissedCount'), { count: summary.missedIds.length })}
             </button>
           )}
           <button
@@ -120,7 +129,7 @@ export function ResultsView({
             onClick={onBackToOverview}
             className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:hover:bg-slate-800"
           >
-            Back to Exams
+            {t('backToExams')}
           </button>
         </div>
       </section>
@@ -128,20 +137,20 @@ export function ResultsView({
       {/* Multi-dimensional diagnostics */}
       <section className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-          <BreakdownSection title="Doctor-Mind vs Non-Doctor Style" rows={summary.byMindStyle} />
+          <BreakdownSection title={t('mindStyleComparison')} rows={summary.byMindStyle} />
           <div className="mt-6 border-t border-slate-100 pt-5 dark:border-slate-800">
-            <BreakdownSection title="Question Format (MCQ vs T/F)" rows={summary.byFormat} />
+            <BreakdownSection title={t('formatBreakdown')} rows={summary.byFormat} />
           </div>
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-          <BreakdownSection title="Cognitive Category Breakdown" rows={summary.byCategory} />
+          <BreakdownSection title={t('categoryBreakdown')} rows={summary.byCategory} />
         </div>
       </section>
 
       {summary.byChapter.length > 1 && (
         <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-          <BreakdownSection title="Per-Chapter Performance" rows={summary.byChapter} />
+          <BreakdownSection title={t('chapterPerformance')} rows={summary.byChapter} />
         </section>
       )}
 
@@ -149,16 +158,16 @@ export function ResultsView({
       <section className="space-y-5">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-            Question Review
+            {t('questionReview')}
           </h2>
           <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
             {(
               [
-                { id: 'missed', label: `Missed (${summary.missedIds.length})` },
-                { id: 'all', label: `All (${allQs.length})` },
-                { id: 'flagged', label: `Flagged (${attempt.flaggedIds.length})` },
-                { id: 'doctor', label: 'Doctor-Mind' },
-                { id: 'non-doctor', label: 'Non-Doctor' },
+                { id: 'missed', label: formatTranslation(t('missedCount'), { count: summary.missedIds.length }) },
+                { id: 'all', label: formatTranslation(t('allCount'), { count: allQs.length }) },
+                { id: 'flagged', label: formatTranslation(t('flaggedCount'), { count: attempt.flaggedIds.length }) },
+                { id: 'doctor', label: t('filterDoctor') },
+                { id: 'non-doctor', label: t('filterNonDoctor') },
               ] as const
             ).map((tab) => (
               <button
@@ -182,7 +191,7 @@ export function ResultsView({
             const selected = attempt.answers[q.id];
             const isCorrect = selected === q.correctIndex;
             const labelLetter = (i: number) =>
-              q.format === 'mcq' ? ['A', 'B', 'C', 'D'][i] : i === 0 ? 'True' : 'False';
+              q.format === 'mcq' ? ['A', 'B', 'C', 'D'][i] : i === 0 ? t('trueLabel') : t('falseLabel');
 
             return (
               <article
@@ -192,7 +201,9 @@ export function ResultsView({
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-                      {q.chapter !== undefined ? `Ch ${q.chapter}` : attempt.subjectName ?? 'Custom'}
+                      {q.chapter !== undefined
+                        ? formatTranslation(t('chShort'), { num: q.chapter })
+                        : attempt.subjectName ?? t('customExamLabel')}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>{q.topic}</span>
@@ -213,12 +224,12 @@ export function ResultsView({
                     {isCorrect ? (
                       <>
                         <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                        Correct
+                        {t('correctLabel')}
                       </>
                     ) : (
                       <>
                         <XCircle className="h-4 w-4" aria-hidden="true" />
-                        {selected === undefined ? 'Unanswered' : 'Incorrect'}
+                        {selected === undefined ? t('unansweredLabel') : t('incorrectLabel')}
                       </>
                     )}
                   </span>
@@ -233,11 +244,11 @@ export function ResultsView({
                 <div className="mt-4 space-y-1.5 text-sm">
                   {selected !== undefined && !isCorrect && (
                     <p className="text-red-700 dark:text-red-400">
-                      Your answer: <span className="font-medium">{labelLetter(selected)} — {q.options[selected]}</span>
+                      {t('yourAnswer')}: <span className="font-medium">{labelLetter(selected)} — {q.options[selected]}</span>
                     </p>
                   )}
                   <p className="text-emerald-800 dark:text-emerald-400">
-                    Correct answer: <span className="font-semibold">{labelLetter(q.correctIndex)} — {q.options[q.correctIndex]}</span>
+                    {t('correctAnswer')}: <span className="font-semibold">{labelLetter(q.correctIndex)} — {q.options[q.correctIndex]}</span>
                   </p>
                 </div>
 
@@ -250,7 +261,7 @@ export function ResultsView({
 
           {visibleQs.length === 0 && (
             <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
-              No questions match this review filter.
+              {t('noReviewMatch')}
             </div>
           )}
         </div>

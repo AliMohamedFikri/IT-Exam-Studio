@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { ExamAttemptRecord, Subject } from '../types/exam';
 import { formatDuration } from '../utils/examEngine';
+import { formatTranslation, useLanguage } from '../i18n/LanguageContext';
 
 interface HistoryViewProps {
   history: ExamAttemptRecord[];
@@ -18,6 +19,7 @@ export function HistoryView({
   onClearHistory,
   onBrowseExams,
 }: HistoryViewProps) {
+  const { t } = useLanguage();
   const [confirmClear, setConfirmClear] = useState(false);
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
 
@@ -30,7 +32,7 @@ export function HistoryView({
   for (const s of subjects) subjectLabelSet.set(s.id, s.name);
   for (const att of history) {
     if (att.subjectId && !subjectLabelSet.has(att.subjectId)) {
-      subjectLabelSet.set(att.subjectId, att.subjectName ?? 'Unknown Subject');
+      subjectLabelSet.set(att.subjectId, att.subjectName ?? t('unknownSubject'));
     }
   }
 
@@ -39,22 +41,22 @@ export function HistoryView({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            Attempt History
+            {t('historyTitle')}
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Completed exams saved locally across all subjects. Inspect full question reviews anytime.
+            {t('historyDesc')}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           {subjectLabelSet.size > 0 && (
             <select
-              aria-label="Filter history by subject"
+              aria-label={t('filterHistoryAria')}
               value={subjectFilter}
               onChange={(e) => setSubjectFilter(e.target.value)}
               className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             >
-              <option value="all">All Subjects ({history.length})</option>
+              <option value="all">{formatTranslation(t('allSubjectsCount'), { count: history.length })}</option>
               {Array.from(subjectLabelSet.entries()).map(([id, name]) => (
                 <option key={id} value={id}>
                   {name}
@@ -70,7 +72,7 @@ export function HistoryView({
               className="inline-flex items-center gap-2 rounded-lg border border-red-200 px-3.5 py-2 text-xs font-semibold text-red-700 transition-colors hover:bg-red-50 dark:border-red-900/70 dark:text-red-400 dark:hover:bg-red-950/40"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Clear History
+              {t('clearHistory')}
             </button>
           )}
         </div>
@@ -79,17 +81,17 @@ export function HistoryView({
       {visibleHistory.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center dark:border-slate-800 dark:bg-slate-900">
           <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            {history.length === 0 ? 'No completed exams yet' : 'No attempts match this subject filter'}
+            {history.length === 0 ? t('historyEmptyTitle') : t('noMatchingHistory')}
           </p>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-            Complete any exam in one of your subjects to track scores and question breakdowns.
+            {t('historyEmptyDesc')}
           </p>
           <button
             type="button"
             onClick={onBrowseExams}
             className="mt-5 rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
           >
-            Browse Subjects
+            {t('browseSubjects')}
           </button>
         </div>
       ) : (
@@ -109,28 +111,32 @@ export function HistoryView({
                       <span aria-hidden="true">·</span>
                     </>
                   )}
-                  <span>{new Date(att.completedAt).toLocaleString()}</span>
+                  <span dir="ltr">{new Date(att.completedAt).toLocaleString()}</span>
                   <span aria-hidden="true">·</span>
-                  <span>{att.mode === 'practice' ? 'Practice' : 'Timed Exam'}</span>
+                  <span>{att.mode === 'practice' ? t('modePractice') : t('timedExam')}</span>
                   <span aria-hidden="true">·</span>
-                  <span>{formatDuration(att.durationSeconds)}</span>
+                  <span dir="ltr">{formatDuration(att.durationSeconds)}</span>
                 </div>
                 <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
                   {att.examTitle}
                 </h2>
                 <p className="text-xs text-slate-600 tabular-nums dark:text-slate-400">
-                  {att.summary.correctCount}/{att.summary.totalQuestions} correct
+                  {formatTranslation(t('correctRatio'), {
+                    correct: att.summary.correctCount,
+                    total: att.summary.totalQuestions,
+                  })}
                   {att.summary.byMindStyle.map((m) => (
                     <span key={m.key}>
                       {' · '}
-                      {m.key === 'doctor' ? 'Doctor' : 'Non-Doctor'} {m.accuracy}%
+                      {m.key === 'doctor' ? t('filterDoctor') : t('filterNonDoctor')}{' '}
+                      <span dir="ltr">{m.accuracy}%</span>
                     </span>
                   ))}
                 </p>
               </div>
 
               <div className="flex items-center gap-4">
-                <span className="font-display text-2xl font-bold text-slate-900 tabular-nums dark:text-slate-100">
+                <span dir="ltr" className="font-display text-2xl font-bold text-slate-900 tabular-nums dark:text-slate-100">
                   {att.summary.scorePercent}%
                 </span>
                 <button
@@ -138,7 +144,7 @@ export function HistoryView({
                   onClick={() => onInspectAttempt(att)}
                   className="whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 transition-colors hover:border-blue-700 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:hover:border-blue-400 dark:hover:text-blue-400"
                 >
-                  Inspect
+                  {t('inspectBtn')}
                 </button>
               </div>
             </div>
@@ -158,10 +164,10 @@ export function HistoryView({
               id="clear-history-title"
               className="text-lg font-bold text-slate-900 dark:text-slate-100"
             >
-              Clear all attempt history?
+              {t('clearHistoryTitle')}
             </h2>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-              This removes all saved scores and reviews from local storage.
+              {t('clearHistoryDesc')}
             </p>
             <div className="mt-6 flex items-center justify-end gap-3">
               <button
@@ -169,7 +175,7 @@ export function HistoryView({
                 onClick={() => setConfirmClear(false)}
                 className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
               >
-                Cancel
+                {t('cancel')}
               </button>
               <button
                 type="button"
@@ -179,7 +185,7 @@ export function HistoryView({
                 }}
                 className="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 dark:bg-red-600 dark:hover:bg-red-500"
               >
-                Delete All
+                {t('deleteAll')}
               </button>
             </div>
           </div>

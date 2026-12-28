@@ -13,6 +13,12 @@
     scroll-behavior: smooth;
   }
 
+  html[lang="ar"] {
+    --font-display: "IBM Plex Sans Arabic", "Plus Jakarta Sans", system-ui, sans-serif;
+    --font-sans: "IBM Plex Sans Arabic", "Plus Jakarta Sans", system-ui, sans-serif;
+    --font-mono: "IBM Plex Sans Arabic", "IBM Plex Mono", system-ui, sans-serif;
+  }
+
   h1,
   h2,
   h3,

@@ -19,7 +19,7 @@ import {
   SubjectTab,
   WorkspaceState,
 } from '../types/exam';
-import { CATEGORY_LABELS, countQuestionStats, resolveQuestions } from '../utils/examEngine';
+import { countQuestionStats, resolveQuestions } from '../utils/examEngine';
 import { computeSubjectGradeStats } from '../utils/gradingEngine';
 import {
   getAllQuestionsMap,
@@ -32,6 +32,7 @@ import { AiPromptModal } from './AiPromptModal';
 import { SmartImportModal } from './SmartImportModal';
 import { SubjectGradeEditor } from './SubjectGradeEditor';
 import { ConfirmModal } from './ActionDialogs';
+import { useLanguage } from '../i18n/LanguageContext';
 
 interface SubjectWorkspaceViewProps {
   workspace: WorkspaceState;
@@ -75,6 +76,7 @@ export function SubjectWorkspaceView({
   onUpdateSubjectGradeConfig,
   onResetSubjectGradeToCollege,
 }: SubjectWorkspaceViewProps) {
+  const { t } = useLanguage();
   const [editorExam, setEditorExam] = useState<ExamDefinition | 'new' | null>(null);
   const [deleteExamTarget, setDeleteExamTarget] = useState<ExamDefinition | null>(null);
   const [openMenuExamId, setOpenMenuExamId] = useState<string | null>(null);
@@ -125,7 +127,7 @@ export function SubjectWorkspaceView({
         <button
           type="button"
           onClick={() => setOpenMenuExamId(isOpen ? null : exam.id)}
-          aria-label={`Actions for ${exam.title}`}
+          aria-label={exam.title}
           aria-expanded={isOpen}
           className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
         >
@@ -133,17 +135,17 @@ export function SubjectWorkspaceView({
         </button>
 
         {isOpen && (
-          <div className="absolute right-0 top-8 z-30 w-44 rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+          <div className="absolute end-0 top-8 z-30 w-44 rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
             <button
               type="button"
               onClick={() => {
                 setOpenMenuExamId(null);
                 setEditorExam(exam);
               }}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+              className="flex w-full items-center gap-2 px-3 py-2 text-start text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-              Edit Exam
+              {t('editExam')}
             </button>
             <button
               type="button"
@@ -151,10 +153,10 @@ export function SubjectWorkspaceView({
                 setOpenMenuExamId(null);
                 setDeleteExamTarget(exam);
               }}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+              className="flex w-full items-center gap-2 px-3 py-2 text-start text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Delete Exam
+              {t('deleteExam')}
             </button>
           </div>
         )}
@@ -169,8 +171,14 @@ export function SubjectWorkspaceView({
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
           <div className="space-y-1">
             <p className="text-xs font-medium text-blue-700 tabular-nums dark:text-blue-400">
-              {path.grade?.name ?? 'Grade'} / {path.semester?.name ?? 'Semester'}
-              {subject.code ? ` · ${subject.code}` : ''} · {gradeStats.creditHours} Cr
+              {path.grade?.name ?? t('gradeSingular')} / {path.semester?.name ?? t('semesterSingular')}
+              {subject.code ? (
+                <>
+                  {' · '}
+                  <span dir="ltr">{subject.code}</span>
+                </>
+              ) : null}{' '}
+              · {gradeStats.creditHours} {t('cr')}
             </p>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-100">
               {subject.name}
@@ -189,15 +197,15 @@ export function SubjectWorkspaceView({
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-              Edit
+              {t('edit')}
             </button>
             <button
               type="button"
               onClick={() => onMoveSubject(subject)}
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              <MoveRight className="h-3.5 w-3.5" aria-hidden="true" />
-              Move
+              <MoveRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+              {t('move')}
             </button>
           </div>
         </div>
@@ -209,11 +217,14 @@ export function SubjectWorkspaceView({
               {
                 id: 'grades',
                 label: gradeStats.hasAnyScore
-                  ? `Grades (${gradeStats.totalEarned}/${gradeStats.displayMax})`
-                  : 'Grades',
+                  ? t('tabGradesWithScore', {
+                      earned: gradeStats.totalEarned,
+                      max: gradeStats.displayMax,
+                    })
+                  : t('tabGrades'),
               },
-              { id: 'exams', label: `Exams (${subjectExams.length})` },
-              { id: 'analysis', label: 'Analysis' },
+              { id: 'exams', label: t('tabExams', { count: subjectExams.length }) },
+              { id: 'analysis', label: t('tabAnalysis') },
             ] as const
           ).map((tab) => {
             const isActive = activeTab === tab.id;
@@ -241,10 +252,10 @@ export function SubjectWorkspaceView({
         <section className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-7 dark:border-slate-800 dark:bg-slate-900">
           <div className="mb-6">
             <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-              Grades & Coursework Bonus
+              {t('gradesSectionTitle')}
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Enter scores and extra-credit bonus items for {subject.name}. Use Configure Structure to adjust credit hours, weights, or the coursework max cap.
+              {t('gradesSectionSubtitle', { name: subject.name })}
             </p>
           </div>
           <SubjectGradeEditor
@@ -262,7 +273,11 @@ export function SubjectWorkspaceView({
         <div className="space-y-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-slate-600 tabular-nums dark:text-slate-400">
-              {subjectExams.length} {subjectExams.length === 1 ? 'exam' : 'exams'} · {stats.total} unique questions
+              {t('examsCountSummary', {
+                exams: subjectExams.length,
+                examWord: subjectExams.length === 1 ? t('examSingular') : t('examPlural'),
+                questions: stats.total,
+              })}
               {stats.total > 0
                 ? stats.tf > 0
                   ? ` · ${stats.mcq} MCQ (${stats.mcqPercent}%) · ${stats.tf} T/F (${stats.tfPercent}%)`
@@ -276,7 +291,7 @@ export function SubjectWorkspaceView({
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
               >
                 <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                AI Copy Prompt
+                {t('aiCopyPrompt')}
               </button>
               <button
                 type="button"
@@ -284,7 +299,7 @@ export function SubjectWorkspaceView({
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
               >
                 <ClipboardPaste className="h-3.5 w-3.5" aria-hidden="true" />
-                Import Exam
+                {t('importExam')}
               </button>
               <button
                 type="button"
@@ -292,7 +307,7 @@ export function SubjectWorkspaceView({
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                New Exam
+                {t('newExam')}
               </button>
             </div>
           </div>
@@ -301,10 +316,10 @@ export function SubjectWorkspaceView({
             <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center dark:border-slate-800 dark:bg-slate-900">
               <BookOpen className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" aria-hidden="true" />
               <p className="mt-3 text-base font-semibold text-slate-900 dark:text-slate-100">
-                No exams for {subject.name} yet
+                {t('noExamsForSubjectTitle', { name: subject.name })}
               </p>
               <p className="mx-auto mt-1 max-w-md text-sm text-slate-500 dark:text-slate-400">
-                Copy an AI schema prompt to generate a ready-made exam bundle, smart-paste a JSON/CSV file, or build one manually.
+                {t('noExamsForSubjectDesc')}
               </p>
               <div className="mt-5 flex flex-wrap justify-center gap-2">
                 <button
@@ -313,7 +328,7 @@ export function SubjectWorkspaceView({
                   className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 dark:bg-blue-600"
                 >
                   <Copy className="h-4 w-4" aria-hidden="true" />
-                  AI Copy Prompt
+                  {t('aiCopyPrompt')}
                 </button>
                 <button
                   type="button"
@@ -321,7 +336,7 @@ export function SubjectWorkspaceView({
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
-                  Create Manually
+                  {t('createManually')}
                 </button>
               </div>
             </div>
@@ -330,7 +345,7 @@ export function SubjectWorkspaceView({
               {customExams.length > 0 && (
                 <section className="space-y-3">
                   <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                    Custom Exams
+                    {t('customExams')}
                   </h2>
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     {customExams.map((exam) => {
@@ -344,7 +359,7 @@ export function SubjectWorkspaceView({
                           <div className="space-y-1.5">
                             <div className="flex items-center justify-between gap-2 text-xs text-slate-500 tabular-nums dark:text-slate-400">
                               <span className="font-semibold text-blue-700 dark:text-blue-400">
-                                {exam.recommendedMinutes} min
+                                {exam.recommendedMinutes} {t('min')}
                               </span>
                               {renderExamMenu(exam)}
                             </div>
@@ -355,8 +370,8 @@ export function SubjectWorkspaceView({
                               {exam.subtitle}
                             </p>
                             <p className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
-                              {s.total} Q · {s.mcq} MCQ{s.tf > 0 ? ` / ${s.tf} T/F` : ''}
-                              {best !== undefined ? ` · Best ${best}%` : ''}
+                              {t('questionsCountShort', { count: s.total })} · {s.mcq} MCQ{s.tf > 0 ? ` / ${s.tf} T/F` : ''}
+                              {best !== undefined ? ` · ${t('bestPercent', { percent: best })}` : ''}
                             </p>
                           </div>
                           <button
@@ -365,7 +380,7 @@ export function SubjectWorkspaceView({
                             onClick={() => onSelectExam(exam)}
                             className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-40 dark:bg-blue-600"
                           >
-                            Launch Exam <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                            {t('launchExam')} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
                           </button>
                         </article>
                       );
@@ -377,7 +392,7 @@ export function SubjectWorkspaceView({
               {chapterExams.length > 0 && (
                 <section className="space-y-3">
                   <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                    Chapter Exams
+                    {t('chapterExams')}
                   </h2>
                   <div className="divide-y divide-slate-200 overflow-visible rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
                     {chapterExams.map((exam) => {
@@ -391,13 +406,13 @@ export function SubjectWorkspaceView({
                           <div className="space-y-1">
                             <p className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
                               <span className="font-semibold text-blue-700 dark:text-blue-400">
-                                Chapter {exam.chapter}
+                                {t('chapterLabel', { num: exam.chapter ?? 1 })}
                               </span>{' '}
-                              · {s.total} Q · {s.mcq} MCQ
+                              · {t('questionsCountShort', { count: s.total })} · {s.mcq} MCQ
                               {s.tf > 0 ? ` / ${s.tf} T/F` : ''}
                               {best !== undefined && (
                                 <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-                                  {' '}· Best {best}%
+                                  {' '}· {t('bestPercent', { percent: best })}
                                 </span>
                               )}
                             </p>
@@ -413,7 +428,7 @@ export function SubjectWorkspaceView({
                               className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:border-blue-700 hover:text-blue-700 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:hover:border-blue-400"
                             >
                               <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                              Open Chapter {exam.chapter}
+                              {t('openChapter', { num: exam.chapter ?? 1 })}
                             </button>
                             {renderExamMenu(exam)}
                           </div>
@@ -427,7 +442,7 @@ export function SubjectWorkspaceView({
               {finalExams.length > 0 && (
                 <section className="space-y-3">
                   <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                    Final Exams
+                    {t('finalExams')}
                   </h2>
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                     {finalExams.map((exam) => {
@@ -441,7 +456,7 @@ export function SubjectWorkspaceView({
                           <div className="space-y-2">
                             <div className="flex items-center justify-between text-xs text-slate-500 tabular-nums dark:text-slate-400">
                               <span className="font-semibold text-blue-700 dark:text-blue-400">
-                                {exam.recommendedMinutes} min
+                                {exam.recommendedMinutes} {t('min')}
                               </span>
                               {renderExamMenu(exam)}
                             </div>
@@ -454,7 +469,7 @@ export function SubjectWorkspaceView({
                             <p className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
                               {s.mcq} MCQ ({s.mcqPercent}%)
                               {s.tf > 0 ? ` · ${s.tf} T/F (${s.tfPercent}%)` : ''}
-                              {best !== undefined ? ` · Best ${best}%` : ''}
+                              {best !== undefined ? ` · ${t('bestPercent', { percent: best })}` : ''}
                             </p>
                           </div>
                           <button
@@ -463,8 +478,8 @@ export function SubjectWorkspaceView({
                             onClick={() => onSelectExam(exam)}
                             className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40 dark:bg-blue-600 dark:hover:bg-blue-500"
                           >
-                            Launch Final
-                            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                            {t('launchFinal')}
+                            <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
                           </button>
                         </article>
                       );
@@ -527,10 +542,10 @@ export function SubjectWorkspaceView({
 
       {deleteExamTarget && (
         <ConfirmModal
-          title={`Delete "${deleteExamTarget.title}"?`}
-          description="This permanently deletes the exam and any custom questions unique to it."
-          details={[`${deleteExamTarget.questionIds.length} question(s)`]}
-          confirmLabel="Delete Exam"
+          title={t('deleteExamTitle', { title: deleteExamTarget.title })}
+          description={t('deleteExamDesc')}
+          details={[`${deleteExamTarget.questionIds.length} ${deleteExamTarget.questionIds.length === 1 ? t('questionSingular') : t('questionPlural')}`]}
+          confirmLabel={t('deleteExam')}
           destructive
           onCancel={() => setDeleteExamTarget(null)}
           onConfirm={() => {
@@ -552,6 +567,7 @@ function SubjectScopedAnalysis({
   questions: Question[];
   history: ExamAttemptRecord[];
 }) {
+  const { t } = useLanguage();
   const stats = countQuestionStats(questions);
 
   let docCorrect = 0;
@@ -575,32 +591,39 @@ function SubjectScopedAnalysis({
   const overallCorrect = history.reduce((acc, a) => acc + a.summary.correctCount, 0);
   const overallTotal = history.reduce((acc, a) => acc + a.summary.totalQuestions, 0);
 
+  const catLabels = {
+    knowledge: t('catKnowledge'),
+    misunderstanding: t('catMisunderstanding'),
+    conceptual: t('catConceptual'),
+    'problem-solving': t('catProblemSolving'),
+  } as const;
+
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-4 rounded-2xl border border-slate-200 bg-white p-6 lg:grid-cols-4 dark:border-slate-800 dark:bg-slate-900">
         <div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">Unique Questions</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{t('uniqueQuestions')}</p>
           <p className="font-display mt-1 text-2xl font-bold tabular-nums">{stats.total}</p>
         </div>
         <div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            {stats.tf > 0 ? 'MCQ / True-False' : 'Question Format'}
+            {stats.tf > 0 ? t('mcqTfLabel') : t('questionFormat')}
           </p>
-          <p className="font-display mt-1 text-2xl font-bold tabular-nums">
+          <p dir="ltr" className="font-display mt-1 text-start text-2xl font-bold tabular-nums">
             {stats.tf > 0 ? `${stats.mcqPercent}% / ${stats.tfPercent}%` : `${stats.mcqPercent}% MCQ`}
           </p>
         </div>
         {hasMixedMind ? (
           <>
             <div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Doctor-Mind Style</p>
-              <p className="font-display mt-1 text-2xl font-bold text-blue-700 tabular-nums dark:text-blue-400">
+              <p className="text-xs text-slate-500 dark:text-slate-400">{t('doctorMindStyle')}</p>
+              <p dir="ltr" className="font-display mt-1 text-start text-2xl font-bold text-blue-700 tabular-nums dark:text-blue-400">
                 {stats.doctor} ({stats.doctorPercent}%)
               </p>
             </div>
             <div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Non-Doctor Style</p>
-              <p className="font-display mt-1 text-2xl font-bold text-teal-700 tabular-nums dark:text-teal-400">
+              <p className="text-xs text-slate-500 dark:text-slate-400">{t('nonDoctorStyle')}</p>
+              <p dir="ltr" className="font-display mt-1 text-start text-2xl font-bold text-teal-700 tabular-nums dark:text-teal-400">
                 {stats.nonDoctor} ({stats.nonDoctorPercent}%)
               </p>
             </div>
@@ -608,13 +631,13 @@ function SubjectScopedAnalysis({
         ) : (
           <>
             <div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Chapters Covered</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">{t('chaptersCovered')}</p>
               <p className="font-display mt-1 text-2xl font-bold text-blue-700 tabular-nums dark:text-blue-400">
                 {chaptersCount > 0 ? chaptersCount : '—'}
               </p>
             </div>
             <div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Attempts Recorded</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">{t('attemptsRecorded')}</p>
               <p className="font-display mt-1 text-2xl font-bold text-teal-700 tabular-nums dark:text-teal-400">
                 {history.length}
               </p>
@@ -625,7 +648,7 @@ function SubjectScopedAnalysis({
 
       <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
         <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-          {subjectName} Cognitive Distribution
+          {t('cognitiveDistribution', { name: subjectName })}
         </h2>
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {(['knowledge', 'misunderstanding', 'conceptual', 'problem-solving'] as const).map((cat) => (
@@ -634,7 +657,7 @@ function SubjectScopedAnalysis({
               className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950"
             >
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                {CATEGORY_LABELS[cat]}
+                {catLabels[cat]}
               </p>
               <p className="font-display mt-1 text-2xl font-bold text-slate-900 tabular-nums dark:text-slate-100">
                 {stats.byCategory[cat]}
@@ -649,27 +672,35 @@ function SubjectScopedAnalysis({
           {docTotal > 0 && nonTotal > 0 ? (
             <>
               <div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">Cumulative Doctor-Mind Accuracy</p>
-                <p className="font-display mt-1 text-3xl font-bold text-blue-700 tabular-nums dark:text-blue-400">
+                <p className="text-xs text-slate-500 dark:text-slate-400">{t('cumulativeDoctorAcc')}</p>
+                <p dir="ltr" className="font-display mt-1 text-start text-3xl font-bold text-blue-700 tabular-nums dark:text-blue-400">
                   {`${Math.round((docCorrect / docTotal) * 1000) / 10}%`}
                 </p>
-                <p className="text-xs text-slate-500 tabular-nums">{docCorrect}/{docTotal} correct</p>
+                <p className="text-xs text-slate-500 tabular-nums">
+                  {t('correctRatio', { correct: docCorrect, total: docTotal })}
+                </p>
               </div>
               <div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">Cumulative Non-Doctor Accuracy</p>
-                <p className="font-display mt-1 text-3xl font-bold text-teal-700 tabular-nums dark:text-teal-400">
+                <p className="text-xs text-slate-500 dark:text-slate-400">{t('cumulativeNonDoctorAcc')}</p>
+                <p dir="ltr" className="font-display mt-1 text-start text-3xl font-bold text-teal-700 tabular-nums dark:text-teal-400">
                   {`${Math.round((nonCorrect / nonTotal) * 1000) / 10}%`}
                 </p>
-                <p className="text-xs text-slate-500 tabular-nums">{nonCorrect}/{nonTotal} correct</p>
+                <p className="text-xs text-slate-500 tabular-nums">
+                  {t('correctRatio', { correct: nonCorrect, total: nonTotal })}
+                </p>
               </div>
             </>
           ) : (
             <div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Cumulative {subjectName} Accuracy</p>
-              <p className="font-display mt-1 text-3xl font-bold text-blue-700 tabular-nums dark:text-blue-400">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {t('cumulativeSubjectAcc', { name: subjectName })}
+              </p>
+              <p dir="ltr" className="font-display mt-1 text-start text-3xl font-bold text-blue-700 tabular-nums dark:text-blue-400">
                 {overallTotal > 0 ? `${Math.round((overallCorrect / overallTotal) * 1000) / 10}%` : '—'}
               </p>
-              <p className="text-xs text-slate-500 tabular-nums">{overallCorrect}/{overallTotal} correct</p>
+              <p className="text-xs text-slate-500 tabular-nums">
+                {t('correctRatio', { correct: overallCorrect, total: overallTotal })}
+              </p>
             </div>
           )}
         </div>

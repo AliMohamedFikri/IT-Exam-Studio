@@ -172,15 +172,25 @@ export function normalizeSubjectGradeConfig(
       })
     : createSubjectGradeConfigFromCollege(fallbackCollege).courseworkItems;
 
+  const courseworkIdSet = new Set(courseworkItems.map((it) => it.id));
   const bonusItems: SubjectBonusItem[] = Array.isArray(raw.bonusItems)
-    ? raw.bonusItems.slice(0, 20).map((item, idx) => ({
-        id:
-          typeof item?.id === 'string' && /^[a-zA-Z0-9_\-]+$/.test(item.id.trim())
-            ? item.id.trim().slice(0, 80)
-            : `bonus-${idx + 1}`,
-        label: String(item?.label ?? '').trim().slice(0, 80) || `Bonus ${idx + 1}`,
-        score: clampScore(Number(item?.score ?? 0), 0, 100),
-      }))
+    ? raw.bonusItems.slice(0, 20).map((item, idx) => {
+        const rawTarget =
+          typeof item?.targetItemId === 'string' ? item.targetItemId.trim() : '';
+        const targetItemId =
+          rawTarget && rawTarget !== 'coursework' && courseworkIdSet.has(rawTarget)
+            ? rawTarget
+            : undefined;
+        return {
+          id:
+            typeof item?.id === 'string' && /^[a-zA-Z0-9_\-]+$/.test(item.id.trim())
+              ? item.id.trim().slice(0, 80)
+              : `bonus-${idx + 1}`,
+          label: String(item?.label ?? '').trim().slice(0, 80) || `Bonus ${idx + 1}`,
+          score: clampScore(Number(item?.score ?? 0), 0, 100),
+          ...(targetItemId ? { targetItemId } : {}),
+        };
+      })
     : [];
 
   return {
@@ -218,6 +228,17 @@ export function hasAnySubjectScore(gradeConfig: SubjectGradeConfig): boolean {
 
 export type SubjectGradeStatus = 'passed' | 'in-progress' | 'at-risk' | 'ungraded';
 
+export interface CourseworkItemBonusStat {
+  itemId: string;
+  maxScore: number;
+  baseEarned: number | undefined;
+  bonusRaw: number;
+  bonusApplied: number;
+  rawTotal: number;
+  effectiveEarned: number;
+  isCapped: boolean;
+}
+
 export interface SubjectGradeStats {
   subjectId: string;
   creditHours: number;
@@ -229,9 +250,15 @@ export interface SubjectGradeStats {
   courseworkMaxCap: number | undefined;
   bonusEarned: number;
   bonusCount: number;
+  targetedBonusRaw: number;
+  targetedBonusApplied: number;
+  fullCourseworkBonusRaw: number;
+  fullCourseworkBonusApplied: number;
   courseworkBonusApplied: number;
   courseworkRawEarned: number;
   isCourseworkCapped: boolean;
+  isAnyBonusCapped: boolean;
+  itemBonusStats: Record<string, CourseworkItemBonusStat>;
   courseworkMax: number;
   courseworkEarned: number;
   courseworkGradedMax: number;
@@ -264,37 +291,85 @@ export function computeSubjectGradeStats(
     12,
   );
 
-  let regularCourseworkMax = 0;
-  let regularCourseworkEarned = 0;
-  let courseworkGradedMax = 0;
-  let courseworkEnteredCount = 0;
+  const bonusItems = cfg.bonusItems ?? [];
+  const courseworkIdSet = new Set(cfg.courseworkItems.map((it) => it.id));
+  const rawBonusByItem = new Map<string, number>();
+  let fullCourseworkBonusRaw = 0;
+  let targetedBonusRaw = 0;
+  let bonusEarned = 0;
 
-  for (const item of cfg.courseworkItems) {
-    regularCourseworkMax += item.maxScore;
-    if (item.earnedScore !== undefined) {
-      regularCourseworkEarned += item.earnedScore;
-      courseworkGradedMax += item.maxScore;
-      courseworkEnteredCount++;
+  for (const bonus of bonusItems) {
+    bonusEarned += bonus.score;
+    const targetId = bonus.targetItemId;
+    if (targetId && courseworkIdSet.has(targetId)) {
+      rawBonusByItem.set(targetId, (rawBonusByItem.get(targetId) ?? 0) + bonus.score);
+      targetedBonusRaw += bonus.score;
+    } else {
+      fullCourseworkBonusRaw += bonus.score;
     }
   }
 
-  const bonusItems = cfg.bonusItems ?? [];
-  let bonusEarned = 0;
-  for (const bonus of bonusItems) {
-    bonusEarned += bonus.score;
+  let regularCourseworkMax = 0;
+  let regularCourseworkEarned = 0;
+  let afterItemBonusEarned = 0;
+  let targetedBonusApplied = 0;
+  let anyItemCapped = false;
+  let courseworkGradedMax = 0;
+  let courseworkEnteredCount = 0;
+  const itemBonusStats: Record<string, CourseworkItemBonusStat> = {};
+
+  for (const item of cfg.courseworkItems) {
+    regularCourseworkMax += item.maxScore;
+    const itemBonusRaw = round2(rawBonusByItem.get(item.id) ?? 0);
+    const hasBaseScore = item.earnedScore !== undefined;
+    const baseNum = hasBaseScore ? item.earnedScore! : 0;
+
+    if (hasBaseScore) {
+      regularCourseworkEarned += baseNum;
+      courseworkEnteredCount++;
+    }
+    if (hasBaseScore || itemBonusRaw > 0) {
+      courseworkGradedMax += item.maxScore;
+    }
+
+    const rawTotal = round2(baseNum + itemBonusRaw);
+    const effectiveEarned = round2(Math.min(item.maxScore, rawTotal));
+    const itemBonusApplied = round2(Math.max(0, effectiveEarned - baseNum));
+    const isItemCapped = rawTotal > item.maxScore;
+    if (isItemCapped) anyItemCapped = true;
+
+    afterItemBonusEarned += effectiveEarned;
+    targetedBonusApplied += itemBonusApplied;
+
+    itemBonusStats[item.id] = {
+      itemId: item.id,
+      maxScore: item.maxScore,
+      baseEarned: item.earnedScore,
+      bonusRaw: itemBonusRaw,
+      bonusApplied: itemBonusApplied,
+      rawTotal,
+      effectiveEarned,
+      isCapped: isItemCapped,
+    };
   }
 
   const safeRegularMax = round2(regularCourseworkMax);
   const safeRegularEarned = round2(regularCourseworkEarned);
   const safeBonusEarned = round2(bonusEarned);
+  const safeTargetedBonusRaw = round2(targetedBonusRaw);
+  const safeTargetedBonusApplied = round2(targetedBonusApplied);
+  const safeFullCwBonusRaw = round2(fullCourseworkBonusRaw);
+  const safeAfterItemBonus = round2(afterItemBonusEarned);
 
   const courseworkMax = round2(
     cfg.courseworkMaxCap !== undefined ? cfg.courseworkMaxCap : safeRegularMax,
   );
-  const courseworkRawEarned = round2(safeRegularEarned + safeBonusEarned);
+  const courseworkRawEarned = round2(safeAfterItemBonus + safeFullCwBonusRaw);
   const courseworkEarned = round2(Math.min(courseworkMax, courseworkRawEarned));
-  const courseworkBonusApplied = round2(Math.max(0, courseworkEarned - safeRegularEarned));
+  const fullCourseworkBonusApplied = round2(Math.max(0, courseworkEarned - safeAfterItemBonus));
+  const courseworkBonusApplied = round2(safeTargetedBonusApplied + fullCourseworkBonusApplied);
   const isCourseworkCapped = courseworkRawEarned > courseworkMax;
+  const isAnyBonusCapped = anyItemCapped || isCourseworkCapped;
 
   const finalMax = cfg.finalMax;
   const finalEarned = cfg.finalEarned;
@@ -345,9 +420,15 @@ export function computeSubjectGradeStats(
     courseworkMaxCap: cfg.courseworkMaxCap,
     bonusEarned: safeBonusEarned,
     bonusCount: bonusItems.length,
+    targetedBonusRaw: safeTargetedBonusRaw,
+    targetedBonusApplied: safeTargetedBonusApplied,
+    fullCourseworkBonusRaw: safeFullCwBonusRaw,
+    fullCourseworkBonusApplied,
     courseworkBonusApplied,
     courseworkRawEarned,
     isCourseworkCapped,
+    isAnyBonusCapped,
+    itemBonusStats,
     courseworkMax,
     courseworkEarned,
     courseworkGradedMax: round2(courseworkGradedMax),

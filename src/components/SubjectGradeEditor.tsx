@@ -23,6 +23,7 @@ import {
   normalizeSubjectGradeConfig,
 } from '../utils/gradingEngine';
 import { makeId } from '../utils/workspaceStore';
+import { useLanguage } from '../i18n/LanguageContext';
 
 interface SubjectGradeEditorProps {
   subject: Subject;
@@ -45,15 +46,18 @@ export function SubjectGradeEditor({
   onUpdateGradeConfig,
   onResetToCollege,
 }: SubjectGradeEditorProps) {
+  const { t } = useLanguage();
   const [editingFlow, setEditingFlow] = useState(defaultShowStructureEditor);
   const [newLabel, setNewLabel] = useState('');
   const [newMax, setNewMax] = useState('5');
   const [newBonusLabel, setNewBonusLabel] = useState('');
   const [newBonusScore, setNewBonusScore] = useState('2');
+  const [newBonusTargetId, setNewBonusTargetId] = useState('');
 
   const cfg = normalizeSubjectGradeConfig(subject.gradeConfig, collegeConfig);
   const bonusItems = cfg.bonusItems ?? [];
   const stats = computeSubjectGradeStats(subject, collegeConfig);
+  const courseworkLabelMap = new Map(cfg.courseworkItems.map((it) => [it.id, it]));
 
   const handleFinalEarnedChange = (raw: string) => {
     const trimmed = raw.trim();
@@ -113,12 +117,17 @@ export function SubjectGradeEditor({
   };
 
   const handleRemoveCourseworkItem = (itemId: string) => {
+    // Safely reassign any bonuses targeting the removed item back to Full Coursework
     onUpdateGradeConfig(subject.id, (prev) => ({
       gradeConfig: {
         ...prev,
         courseworkItems: prev.courseworkItems.filter((it) => it.id !== itemId),
+        bonusItems: (prev.bonusItems ?? []).map((b) =>
+          b.targetItemId === itemId ? { ...b, targetItemId: undefined } : b,
+        ),
       },
     }));
+    if (newBonusTargetId === itemId) setNewBonusTargetId('');
   };
 
   const handleCourseworkCapChange = (raw: string) => {
@@ -135,17 +144,27 @@ export function SubjectGradeEditor({
   const handleAddBonusItem = () => {
     const label = newBonusLabel.trim() || `Bonus ${bonusItems.length + 1}`;
     const score = clampScore(Number(newBonusScore || 0), 0, 100);
+    const validTarget =
+      newBonusTargetId && courseworkLabelMap.has(newBonusTargetId)
+        ? newBonusTargetId
+        : undefined;
     onUpdateGradeConfig(subject.id, (prev) => ({
       gradeConfig: {
         ...prev,
         bonusItems: [
           ...(prev.bonusItems ?? []),
-          { id: makeId('bonus'), label, score },
+          {
+            id: makeId('bonus'),
+            label,
+            score,
+            ...(validTarget ? { targetItemId: validTarget } : {}),
+          },
         ],
       },
     }));
     setNewBonusLabel('');
     setNewBonusScore('2');
+    setNewBonusTargetId('');
   };
 
   const handleBonusPatch = (bonusId: string, patch: Partial<SubjectBonusItem>) => {
@@ -154,11 +173,19 @@ export function SubjectGradeEditor({
         ...prev,
         bonusItems: (prev.bonusItems ?? []).map((item) => {
           if (item.id !== bonusId) return item;
-          return {
-            ...item,
-            ...patch,
-            ...(patch.score !== undefined ? { score: clampScore(patch.score, 0, 100) } : {}),
+          const nextTarget =
+            'targetItemId' in patch
+              ? patch.targetItemId && courseworkLabelMap.has(patch.targetItemId)
+                ? patch.targetItemId
+                : undefined
+              : item.targetItemId;
+          const updated: SubjectBonusItem = {
+            id: item.id,
+            label: patch.label !== undefined ? patch.label : item.label,
+            score: patch.score !== undefined ? clampScore(patch.score, 0, 100) : item.score,
           };
+          if (nextTarget) updated.targetItemId = nextTarget;
+          return updated;
         }),
       },
     }));
@@ -178,7 +205,7 @@ export function SubjectGradeEditor({
       return (
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-emerald-700 dark:text-emerald-400">
           <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          Passed
+          {t('statusPassed')}
         </span>
       );
     }
@@ -186,7 +213,7 @@ export function SubjectGradeEditor({
       return (
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-red-700 dark:text-red-400">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          At Risk
+          {t('statusAtRisk')}
         </span>
       );
     }
@@ -194,14 +221,14 @@ export function SubjectGradeEditor({
       return (
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-blue-700 dark:text-blue-400">
           <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          In Progress
+          {t('statusInProgress')}
         </span>
       );
     }
     return (
       <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-slate-500 dark:text-slate-400">
         <Minus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        Ungraded
+        {t('statusUngraded')}
       </span>
     );
   };
@@ -212,31 +239,55 @@ export function SubjectGradeEditor({
       <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-6 sm:flex-row sm:items-end dark:border-slate-800">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 tabular-nums">
-            <span className="font-display font-mono text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            <span
+              dir="ltr"
+              className="font-display font-mono text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
+            >
               {stats.hasAnyScore ? `${stats.totalEarned} / ${stats.displayMax}` : `— / ${stats.totalMax}`}
             </span>
             {stats.isPartialScore && (
               <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
-                of {stats.totalMax} total · {stats.ungradedRemaining} ungraded
+                {t('ofTotalUngraded', {
+                  total: stats.totalMax,
+                  remaining: stats.ungradedRemaining,
+                })}
               </span>
             )}
             <span className="font-mono text-sm font-semibold text-blue-700 dark:text-blue-400">
-              {stats.hasAnyScore
-                ? `${stats.effectivePercent}% · ${stats.letterGrade} (${stats.gpaPoints?.toFixed(2)} GPA)`
-                : 'No scores entered'}
+              {stats.hasAnyScore ? (
+                <span dir="ltr">
+                  {stats.effectivePercent}% · {stats.letterGrade} ({stats.gpaPoints?.toFixed(2)} GPA)
+                </span>
+              ) : (
+                t('noScoresEntered')
+              )}
             </span>
             {renderStatus()}
           </div>
 
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
-            <span>
-              {cfg.finalExamLabel}: {stats.finalEarned ?? '—'} / {stats.finalMax}
+          <p className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
+            <span className="inline-flex items-center gap-1.5">
+              <bdi>{cfg.finalExamLabel}</bdi>
+              <span dir="ltr" className="inline-block font-medium text-slate-700 dark:text-slate-300">
+                {stats.finalEarned ?? '—'} / {stats.finalMax}
+              </span>
             </span>
             <span aria-hidden="true">·</span>
-            <span>
-              Coursework: {stats.courseworkEarned} / {stats.courseworkMax}
-              {stats.courseworkBonusApplied > 0 ? ` (+${stats.courseworkBonusApplied} bonus)` : ''}
-              {stats.isCourseworkCapped ? ` (capped from ${stats.courseworkRawEarned})` : ''}
+            <span className="inline-flex flex-wrap items-center gap-1.5">
+              <span>{t('courseworkSection')}</span>
+              <span dir="ltr" className="inline-block font-medium text-slate-700 dark:text-slate-300">
+                {stats.courseworkEarned} / {stats.courseworkMax}
+              </span>
+              {stats.courseworkBonusApplied > 0 && (
+                <span>
+                  ({t('itemBonusAppliedNote', { applied: stats.courseworkBonusApplied })})
+                </span>
+              )}
+              {stats.isCourseworkCapped && (
+                <span>
+                  ({t('itemBonusCappedNote', { raw: stats.courseworkRawEarned })})
+                </span>
+              )}
             </span>
           </p>
         </div>
@@ -253,7 +304,7 @@ export function SubjectGradeEditor({
             }`}
           >
             <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            {editingFlow ? 'Hide Structure' : 'Configure Structure'}
+            {editingFlow ? t('hideStructure') : t('configureStructure')}
           </button>
           <button
             type="button"
@@ -261,7 +312,7 @@ export function SubjectGradeEditor({
             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800"
           >
             <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            Reset to Default
+            {t('resetToDefault')}
           </button>
         </div>
       </div>
@@ -270,10 +321,13 @@ export function SubjectGradeEditor({
       <div className="space-y-3">
         <div className="flex items-baseline justify-between gap-2">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Final Exam
+            {t('finalExamSection')}
           </h3>
-          <span className="font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
-            {stats.finalEarned ?? '—'} / {cfg.finalMax} pts
+          <span className="inline-flex items-center gap-1.5 font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
+            <span dir="ltr" className="inline-block">
+              {stats.finalEarned ?? '—'} / {cfg.finalMax}
+            </span>
+            <span>{t('pts')}</span>
           </span>
         </div>
 
@@ -285,7 +339,7 @@ export function SubjectGradeEditor({
             >
               {cfg.finalExamLabel}
             </label>
-            <span className="font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+            <span dir="ltr" className="font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
               / {cfg.finalMax}
             </span>
           </div>
@@ -299,14 +353,14 @@ export function SubjectGradeEditor({
               value={cfg.finalEarned ?? ''}
               placeholder="—"
               onChange={(e) => handleFinalEarnedChange(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pr-9 font-mono text-sm text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pe-9 font-mono text-sm text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
             {cfg.finalEarned !== undefined && (
               <button
                 type="button"
-                aria-label={`Clear ${cfg.finalExamLabel} score`}
+                aria-label={t('clearScoreAria', { label: cfg.finalExamLabel })}
                 onClick={() => handleFinalEarnedChange('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                className="absolute end-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -319,129 +373,203 @@ export function SubjectGradeEditor({
       <div className="space-y-3 border-t border-slate-200 pt-6 dark:border-slate-800">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Coursework
+            {t('courseworkSection')}
           </h3>
           <span className="font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
-            Subtotal: {stats.regularCourseworkEarned} / {stats.regularCourseworkMax} pts
-            {cfg.courseworkMaxCap !== undefined ? ` · Cap ${stats.courseworkMax}` : ''}
+            {t('courseworkSubtotal', {
+              earned: stats.regularCourseworkEarned,
+              max: stats.regularCourseworkMax,
+            })}
+            {cfg.courseworkMaxCap !== undefined
+              ? t('courseworkCapSuffix', { cap: stats.courseworkMax })
+              : ''}
           </span>
         </div>
 
         {cfg.courseworkItems.length === 0 ? (
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            No coursework items configured yet. Use Configure Structure to add items.
+            {t('noCourseworkItems')}
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {cfg.courseworkItems.map((item) => (
-              <div key={item.id} className="space-y-1">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <label
-                    htmlFor={`cw-earned-${subject.id}-${item.id}`}
-                    className="truncate font-medium text-slate-700 dark:text-slate-300"
-                  >
-                    {item.label}
-                  </label>
-                  <span className="shrink-0 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                    / {item.maxScore}
-                  </span>
-                </div>
-                <div className="relative">
-                  <input
-                    id={`cw-earned-${subject.id}-${item.id}`}
-                    type="number"
-                    min={0}
-                    max={item.maxScore}
-                    step="0.5"
-                    value={item.earnedScore ?? ''}
-                    placeholder="—"
-                    onChange={(e) =>
-                      handleCourseworkEarnedChange(item.id, item.maxScore, e.target.value)
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pr-9 font-mono text-sm text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                  />
-                  {item.earnedScore !== undefined && (
-                    <button
-                      type="button"
-                      aria-label={`Clear ${item.label} score`}
-                      onClick={() => handleCourseworkEarnedChange(item.id, item.maxScore, '')}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            {cfg.courseworkItems.map((item) => {
+              const itemStat = stats.itemBonusStats[item.id];
+              const hasTargetedBonus = itemStat && itemStat.bonusRaw > 0;
+              return (
+                <div key={item.id} className="space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <label
+                      htmlFor={`cw-earned-${subject.id}-${item.id}`}
+                      className="truncate font-medium text-slate-700 dark:text-slate-300"
                     >
-                      <X className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
+                      {item.label}
+                    </label>
+                    <span dir="ltr" className="shrink-0 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                      / {item.maxScore}
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <input
+                      id={`cw-earned-${subject.id}-${item.id}`}
+                      type="number"
+                      min={0}
+                      max={item.maxScore}
+                      step="0.5"
+                      value={item.earnedScore ?? ''}
+                      placeholder="—"
+                      onChange={(e) =>
+                        handleCourseworkEarnedChange(item.id, item.maxScore, e.target.value)
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pe-9 font-mono text-sm text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    />
+                    {item.earnedScore !== undefined && (
+                      <button
+                        type="button"
+                        aria-label={t('clearScoreAria', { label: item.label })}
+                        onClick={() => handleCourseworkEarnedChange(item.id, item.maxScore, '')}
+                        className="absolute end-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                  {hasTargetedBonus && (
+                    <p className="font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                      <span className="font-semibold text-blue-700 dark:text-blue-400">
+                        {t('itemEffectiveCaption', {
+                          effective: itemStat.effectiveEarned,
+                          max: item.maxScore,
+                        })}
+                      </span>{' '}
+                      <span>
+                        ({t('itemBonusAppliedNote', { applied: itemStat.bonusApplied })}
+                        {itemStat.isCapped
+                          ? ` · ${t('itemBonusCappedNote', { raw: itemStat.rawTotal })}`
+                          : ''}
+                        )
+                      </span>
+                    </p>
                   )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
 
-      {/* Section 3: Coursework Bonus (Capped at Coursework Max) */}
+      {/* Section 3: Dynamic Coursework Bonus (Target-Scoped, No Overflow) */}
       <div className="space-y-4 border-t border-slate-200 pt-6 dark:border-slate-800">
         <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-baseline">
           <div className="space-y-0.5">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Coursework Bonus
+              {t('courseworkBonusSection')}
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Added to earned coursework only. Never raises the total denominator and stops at the coursework max ({stats.courseworkMax} pts).
+            <p className="max-w-2xl text-xs text-slate-500 dark:text-slate-400">
+              {t('courseworkBonusDesc', { cwMax: stats.courseworkMax })}
             </p>
           </div>
           <p className="shrink-0 font-mono text-xs font-semibold tabular-nums text-slate-800 dark:text-slate-200">
-            {stats.regularCourseworkEarned} + {stats.bonusEarned} bonus = {stats.courseworkEarned} / {stats.courseworkMax}
-            {stats.isCourseworkCapped && (
-              <span className="ml-1.5 font-medium text-amber-700 dark:text-amber-400">
-                (capped)
-              </span>
+            {t('bonusSummaryEquation', {
+              base: stats.regularCourseworkEarned,
+              bonus: stats.courseworkBonusApplied,
+              earned: stats.courseworkEarned,
+              max: stats.courseworkMax,
+            })}
+            {stats.isAnyBonusCapped && (
+              <>
+                {' '}
+                <span className="ms-1 font-medium text-amber-700 dark:text-amber-400">
+                  {t('bonusCappedTag')}
+                </span>
+              </>
             )}
           </p>
         </div>
 
         {bonusItems.length > 0 && (
           <div className="divide-y divide-slate-200 border-y border-slate-200 dark:divide-slate-800 dark:border-slate-800">
-            {bonusItems.map((item) => (
-              <div
-                key={item.id}
-                className="flex flex-wrap items-center gap-3 py-2.5 sm:flex-nowrap"
-              >
-                <input
-                  type="text"
-                  aria-label="Bonus item label"
-                  value={item.label}
-                  onChange={(e) => handleBonusPatch(item.id, { label: e.target.value })}
-                  className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                />
-                <label className="flex shrink-0 items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-                  <span>+</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="0.5"
-                    aria-label={`${item.label} score`}
-                    value={item.score}
-                    onChange={(e) =>
-                      handleBonusPatch(item.id, { score: Number(e.target.value) })
-                    }
-                    className="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                  />
-                  <span>pts</span>
-                </label>
-                <button
-                  type="button"
-                  onClick={() => handleRemoveBonusItem(item.id)}
-                  aria-label={`Remove ${item.label}`}
-                  className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            ))}
+            {bonusItems.map((item) => {
+              const targetItem = item.targetItemId
+                ? courseworkLabelMap.get(item.targetItemId)
+                : undefined;
+              const targetStat = targetItem ? stats.itemBonusStats[targetItem.id] : undefined;
+              const targetCapped = Boolean(targetStat?.isCapped);
+
+              return (
+                <div key={item.id} className="space-y-1 py-2.5">
+                  <div className="flex flex-wrap items-center gap-2.5 sm:flex-nowrap">
+                    <input
+                      type="text"
+                      aria-label={t('bonusLabelAria')}
+                      value={item.label}
+                      onChange={(e) => handleBonusPatch(item.id, { label: e.target.value })}
+                      className="min-w-[140px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    />
+                    <select
+                      aria-label={t('bonusTargetAria')}
+                      value={targetItem ? targetItem.id : ''}
+                      onChange={(e) =>
+                        handleBonusPatch(item.id, {
+                          targetItemId: e.target.value || undefined,
+                        })
+                      }
+                      className="min-w-[165px] max-w-[230px] shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    >
+                      <option value="">
+                        {t('bonusTargetFullCw', { max: stats.courseworkMax })}
+                      </option>
+                      {cfg.courseworkItems.map((cw) => (
+                        <option key={cw.id} value={cw.id}>
+                          {t('bonusTargetItem', { label: cw.label, max: cw.maxScore })}
+                        </option>
+                      ))}
+                    </select>
+                    <label className="flex shrink-0 items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                      <span dir="ltr">+</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="0.5"
+                        aria-label={t('bonusScoreAria', { label: item.label })}
+                        value={item.score}
+                        onChange={(e) =>
+                          handleBonusPatch(item.id, { score: Number(e.target.value) })
+                        }
+                        className="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                      />
+                      <span>{t('pts')}</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveBonusItem(item.id)}
+                      aria-label={t('removeBonusAria', { label: item.label })}
+                      className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                  {targetCapped && targetStat && targetItem && (
+                    <p className="font-mono text-[11px] font-medium text-amber-700 tabular-nums dark:text-amber-400">
+                      {targetStat.bonusApplied === 0
+                        ? t('bonusItemZeroAppliedHint', {
+                            raw: targetStat.bonusRaw,
+                            target: targetItem.label,
+                          })
+                        : t('bonusItemCappedHint', {
+                            applied: targetStat.bonusApplied,
+                            raw: targetStat.bonusRaw,
+                            targetMax: targetItem.maxScore,
+                          })}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
 
-        {/* Add Bonus Form */}
+        {/* Add Bonus Form with Target Limit Dropdown */}
         <div className="flex flex-wrap items-center gap-2.5">
           <input
             type="text"
@@ -453,12 +581,30 @@ export function SubjectGradeEditor({
                 handleAddBonusItem();
               }
             }}
-            placeholder="e.g., 2 Assignments bonus"
-            aria-label="New bonus label"
-            className="min-w-[180px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            placeholder={t('newBonusLabelPlaceholder')}
+            aria-label={t('newBonusLabelAria')}
+            className="min-w-[160px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
           />
           <label className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-            Score
+            <span className="whitespace-nowrap">{t('bonusTargetLabel')}</span>
+            <select
+              value={newBonusTargetId}
+              onChange={(e) => setNewBonusTargetId(e.target.value)}
+              aria-label={t('newBonusTargetAria')}
+              className="max-w-[220px] rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-800 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            >
+              <option value="">
+                {t('bonusTargetFullCw', { max: stats.courseworkMax })}
+              </option>
+              {cfg.courseworkItems.map((cw) => (
+                <option key={cw.id} value={cw.id}>
+                  {t('bonusTargetItem', { label: cw.label, max: cw.maxScore })}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+            <span className="whitespace-nowrap">{t('bonusScoreLabel')}</span>
             <input
               type="number"
               min={0}
@@ -466,7 +612,7 @@ export function SubjectGradeEditor({
               step="0.5"
               value={newBonusScore}
               onChange={(e) => setNewBonusScore(e.target.value)}
-              aria-label="New bonus score"
+              aria-label={t('newBonusScoreAria')}
               className="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-2 font-mono text-xs text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
           </label>
@@ -476,7 +622,7 @@ export function SubjectGradeEditor({
             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
           >
             <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            Add Bonus
+            {t('addBonus')}
           </button>
         </div>
       </div>
@@ -486,7 +632,7 @@ export function SubjectGradeEditor({
         <div className="space-y-6 border-t border-slate-200 pt-6 dark:border-slate-800">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Credit Hours
+              {t('creditHours')}
               <input
                 type="number"
                 min={0.5}
@@ -505,7 +651,7 @@ export function SubjectGradeEditor({
             </label>
 
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Final Exam Label
+              {t('finalExamLabelField')}
               <input
                 type="text"
                 value={cfg.finalExamLabel}
@@ -519,7 +665,7 @@ export function SubjectGradeEditor({
             </label>
 
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Final Exam Max Score
+              {t('finalExamMaxScore')}
               <input
                 type="number"
                 min={0}
@@ -548,7 +694,7 @@ export function SubjectGradeEditor({
                 htmlFor={`cw-cap-${subject.id}`}
                 className="block text-xs font-medium text-slate-700 dark:text-slate-300"
               >
-                Coursework Max Cap (optional)
+                {t('courseworkMaxCapOptional')}
               </label>
               <div className="relative">
                 <input
@@ -558,16 +704,16 @@ export function SubjectGradeEditor({
                   max={1000}
                   step="0.5"
                   value={cfg.courseworkMaxCap ?? ''}
-                  placeholder={`Auto (${stats.regularCourseworkMax})`}
+                  placeholder={t('autoCapPlaceholder', { max: stats.regularCourseworkMax })}
                   onChange={(e) => handleCourseworkCapChange(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pr-9 font-mono text-sm text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 pe-9 font-mono text-sm text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 />
                 {cfg.courseworkMaxCap !== undefined && (
                   <button
                     type="button"
-                    aria-label="Reset coursework max cap to auto"
+                    aria-label={t('resetCwCapAria')}
                     onClick={() => handleCourseworkCapChange('')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                    className="absolute end-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -579,7 +725,10 @@ export function SubjectGradeEditor({
           <div className="space-y-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Coursework Structure (Sum {stats.regularCourseworkMax} pts · Cap {stats.courseworkMax} pts)
+                {t('courseworkStructureHeading', {
+                  sum: stats.regularCourseworkMax,
+                  cap: stats.courseworkMax,
+                })}
               </p>
             </div>
 
@@ -591,7 +740,7 @@ export function SubjectGradeEditor({
                 >
                   <input
                     type="text"
-                    aria-label="Coursework label"
+                    aria-label={t('courseworkLabelAria')}
                     value={item.label}
                     onChange={(e) =>
                       handleCourseworkPatch(item.id, { label: e.target.value })
@@ -599,13 +748,13 @@ export function SubjectGradeEditor({
                     className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   />
                   <label className="flex shrink-0 items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-                    Max
+                    {t('maxLabel')}
                     <input
                       type="number"
                       min={0}
                       max={500}
                       step="0.5"
-                      aria-label={`${item.label} max`}
+                      aria-label={`${item.label} ${t('maxLabel')}`}
                       value={item.maxScore}
                       onChange={(e) =>
                         handleCourseworkPatch(item.id, {
@@ -618,7 +767,7 @@ export function SubjectGradeEditor({
                   <button
                     type="button"
                     onClick={() => handleRemoveCourseworkItem(item.id)}
-                    aria-label={`Delete ${item.label}`}
+                    aria-label={`${t('delete')} ${item.label}`}
                     className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -639,12 +788,12 @@ export function SubjectGradeEditor({
                     handleAddCourseworkItem();
                   }
                 }}
-                placeholder="New item label (e.g., Quiz)"
-                aria-label="New coursework component label"
+                placeholder={t('newCourseworkPlaceholder')}
+                aria-label={t('newCourseworkLabelAria')}
                 className="min-w-[180px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
               <label className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-                Max
+                {t('maxLabel')}
                 <input
                   type="number"
                   min={0}
@@ -652,7 +801,7 @@ export function SubjectGradeEditor({
                   step="0.5"
                   value={newMax}
                   onChange={(e) => setNewMax(e.target.value)}
-                  aria-label="New coursework component max score"
+                  aria-label={t('newCourseworkMaxAria')}
                   className="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-2 font-mono text-xs text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 />
               </label>
@@ -662,7 +811,7 @@ export function SubjectGradeEditor({
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-700 dark:bg-blue-600 dark:hover:bg-blue-500"
               >
                 <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                Add Coursework Item
+                {t('addCourseworkItem')}
               </button>
             </div>
           </div>

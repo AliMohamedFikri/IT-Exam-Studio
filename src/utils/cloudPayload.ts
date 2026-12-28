@@ -86,11 +86,14 @@ export function sanitizeSubjectGradeConfig(
   fallbackNow: string = isoNow(),
 ): SubjectGradeConfig {
   const normalized = normalizeSubjectGradeConfig(gradeConfig, fallbackCollege);
-  const bonusItems = (normalized.bonusItems ?? []).slice(0, 20).map((item, idx) => ({
-    id: safeCloudId(item.id || `bonus-${idx + 1}`, 'bonus'),
-    label: item.label.slice(0, 80) || `Bonus ${idx + 1}`,
-    score: item.score,
-  }));
+  const bonusItems = (normalized.bonusItems ?? []).slice(0, 20).map((item, idx) =>
+    compactObject({
+      id: safeCloudId(item.id || `bonus-${idx + 1}`, 'bonus'),
+      label: item.label.slice(0, 80) || `Bonus ${idx + 1}`,
+      score: item.score,
+      targetItemId: item.targetItemId ? safeCloudId(item.targetItemId, 'cw').slice(0, 80) : undefined,
+    }),
+  );
 
   return compactObject({
     finalExamLabel: normalized.finalExamLabel.slice(0, 80) || 'Final Exam',

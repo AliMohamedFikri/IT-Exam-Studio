@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { AlertCircle, CheckCircle2, Cloud, Menu, Plus, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Cloud, Languages, Menu, Plus, X } from 'lucide-react';
 import {
   ActiveExamSession,
   CollegeGradingConfig,
@@ -114,8 +114,10 @@ import {
   SubjectModal,
   TextInputModal,
 } from './components/ActionDialogs';
+import { formatTranslation, useLanguage } from './i18n/LanguageContext';
 
 export default function App() {
+  const { lang, toggleLang, t } = useLanguage();
   const [theme, setTheme] = useState<'light' | 'dark'>(() => loadThemePreference());
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => loadSidebarCollapsed());
   const [workspace, setWorkspace] = useState<WorkspaceState>(() => loadWorkspace());
@@ -751,18 +753,18 @@ export default function App() {
   );
 
   const breadcrumbText = useMemo(() => {
-    if (view === 'dashboard') return 'Grade Status';
-    if (view === 'history') return 'Attempt History';
-    if (view === 'settings') return 'Settings';
+    if (view === 'dashboard') return t('navGradeStatus');
+    if (view === 'history') return t('navAttemptHistory');
+    if (view === 'settings') return t('navSettings');
     if (view === 'runner' && activeSession)
-      return `${activeSession.subjectName ?? 'Exam'} / ${activeSession.examTitle}`;
-    if (view === 'results' && viewedAttempt) return `Results / ${viewedAttempt.examTitle}`;
+      return `${activeSession.subjectName ?? t('modeExam')} / ${activeSession.examTitle}`;
+    if (view === 'results' && viewedAttempt) return `${t('resultsLabel')} / ${viewedAttempt.examTitle}`;
     if (view === 'subject' && activeSubject) {
       const p = getSubjectPath(workspace, activeSubject.id);
       return [p.grade?.name, p.semester?.name, activeSubject.name].filter(Boolean).join(' / ');
     }
-    return 'IT Exam Studio';
-  }, [view, activeSession, viewedAttempt, activeSubject, workspace]);
+    return t('appName');
+  }, [view, activeSession, viewedAttempt, activeSubject, workspace, t]);
 
   const ungradedSubjectCount = useMemo(
     () => workspace.subjects.filter((s) => !hasAnySubjectScore(s.gradeConfig)).length,
@@ -772,8 +774,13 @@ export default function App() {
   const collegeSummaryText = useMemo(() => {
     const cwSum = workspace.collegeConfig.courseworkItems.reduce((s, it) => s + it.maxScore, 0);
     const total = workspace.collegeConfig.finalExamMax + cwSum;
-    return `Default scale: ${total} pts (${workspace.collegeConfig.finalExamLabel} ${workspace.collegeConfig.finalExamMax} + Coursework ${cwSum})`;
-  }, [workspace.collegeConfig]);
+    return formatTranslation(t('defaultScaleSummary'), {
+      total,
+      finalLabel: workspace.collegeConfig.finalExamLabel,
+      finalMax: workspace.collegeConfig.finalExamMax,
+      cwMax: cwSum,
+    });
+  }, [workspace.collegeConfig, t]);
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
@@ -815,7 +822,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open navigation menu"
+              aria-label={t('openNavMenu')}
               className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-100 lg:hidden dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <Menu className="h-4 w-4" aria-hidden="true" />
@@ -826,16 +833,27 @@ export default function App() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleLang}
+              aria-label={lang === 'en' ? t('switchToArabic') : t('switchToEnglish')}
+              title={lang === 'en' ? t('switchToArabic') : t('switchToEnglish')}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <Languages className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+              <span dir="ltr">{t('shortLangToggle')}</span>
+            </button>
+
             {firebaseUser && (
               <button
                 type="button"
                 onClick={() => void checkCloudSync(firebaseUser, workspace, history)}
                 disabled={isSyncing}
-                title="Check Cloud Sync & Conflicts"
+                title={t('checkCloudSyncTitle')}
                 className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 sm:inline-flex dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
               >
                 <Cloud className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                {isSyncing ? 'Syncing…' : 'Cloud'}
+                {isSyncing ? t('syncing') : t('cloud')}
               </button>
             )}
 
@@ -845,7 +863,7 @@ export default function App() {
                 onClick={() => navigateTo(activeSubject ? 'subject' : 'dashboard')}
                 className="whitespace-nowrap rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 dark:bg-blue-600 dark:hover:bg-blue-500"
               >
-                All Exams
+                {t('allExams')}
               </button>
             ) : activeSession ? (
               <button
@@ -853,7 +871,7 @@ export default function App() {
                 onClick={() => navigateTo('runner')}
                 className="whitespace-nowrap rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
               >
-                Resume Exam
+                {t('resumeExam')}
               </button>
             ) : (
               <button
@@ -862,7 +880,7 @@ export default function App() {
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                New Subject
+                {t('newSubject')}
               </button>
             )}
           </div>
@@ -893,13 +911,13 @@ export default function App() {
                     onClick={() => navigateTo('settings')}
                     className="whitespace-nowrap rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100 dark:border-red-800 dark:bg-slate-900 dark:text-red-200 dark:hover:bg-red-950"
                   >
-                    Open Diagnostics
+                    {t('openDiagnostics')}
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => setSyncNotice(null)}
-                  aria-label="Dismiss notification"
+                  aria-label={t('dismissNotification')}
                   className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
                     syncNotice.tone === 'error'
                       ? 'text-red-700 hover:bg-red-100 dark:text-red-300 dark:hover:bg-red-900/50'
@@ -1067,14 +1085,14 @@ export default function App() {
         <TextInputModal
           title={
             textModal.kind === 'add-grade'
-              ? 'Add Grade / Year'
+              ? t('addGradeYearTitle')
               : textModal.kind === 'rename-grade'
-              ? 'Rename Grade'
+              ? t('renameGradeTitle')
               : textModal.kind === 'add-semester'
-              ? 'Add Semester'
-              : 'Rename Semester'
+              ? t('addSemesterTitle')
+              : t('renameSemesterTitle')
           }
-          label="Name"
+          label={t('nameLabel')}
           initialValue={
             textModal.kind === 'rename-grade'
               ? textModal.grade.name
@@ -1083,9 +1101,9 @@ export default function App() {
               : ''
           }
           placeholder={
-            textModal.kind.includes('grade') ? 'e.g., Grade 4 / Senior Year' : 'e.g., Semester 1'
+            textModal.kind.includes('grade') ? t('gradeNamePlaceholder') : t('semesterNamePlaceholder')
           }
-          submitLabel={textModal.kind.startsWith('add') ? 'Create' : 'Save'}
+          submitLabel={textModal.kind.startsWith('add') ? t('create') : t('save')}
           onCancel={() => setTextModal(null)}
           onSubmit={(value) => {
             if (textModal.kind === 'add-grade') {
@@ -1145,12 +1163,12 @@ export default function App() {
 
       {moveSemState && (
         <MoveItemModal
-          title={`Move "${moveSemState.sem.name}"`}
-          primaryLabel="Target Grade"
+          title={formatTranslation(t('moveItemTitle'), { name: moveSemState.sem.name })}
+          primaryLabel={t('targetGradeLabel')}
           primaryOptions={getSortedGrades(workspace).map((g) => ({ value: g.id, label: g.name }))}
           primaryValue={moveSemState.targetGradeId}
           onPrimaryChange={(gid) => setMoveSemState((prev) => (prev ? { ...prev, targetGradeId: gid } : null))}
-          confirmLabel="Move Semester"
+          confirmLabel={t('moveSemesterTitle')}
           onCancel={() => setMoveSemState(null)}
           onConfirm={() => {
             setWorkspace((ws) => moveSemester(ws, moveSemState.sem.id, moveSemState.targetGradeId));
@@ -1161,13 +1179,13 @@ export default function App() {
 
       {moveSubState && (
         <MoveItemModal
-          title={`Move "${moveSubState.subject.name}"`}
-          description="All grades, exams, and questions move cleanly with this subject."
-          primaryLabel="Target Grade / Semester"
+          title={formatTranslation(t('moveItemTitle'), { name: moveSubState.subject.name })}
+          description={t('moveSubjectDesc')}
+          primaryLabel={t('targetGradeSemesterLabel')}
           primaryOptions={semesterOptions}
           primaryValue={moveSubState.targetSemesterId}
           onPrimaryChange={(sid) => setMoveSubState((prev) => (prev ? { ...prev, targetSemesterId: sid } : null))}
-          confirmLabel="Move Subject"
+          confirmLabel={t('moveSubjectTitle')}
           onCancel={() => setMoveSubState(null)}
           onConfirm={() => {
             setWorkspace((ws) => moveSubject(ws, moveSubState.subject.id, moveSubState.targetSemesterId));
@@ -1181,14 +1199,14 @@ export default function App() {
           const impact = countGradeDeleteImpact(workspace, confirmDelete.grade.id);
           return (
             <ConfirmModal
-              title={`Delete "${confirmDelete.grade.name}"?`}
-              description="This removes the grade and all nested semesters, subjects, and exams inside it."
+              title={formatTranslation(t('deleteConfirmGrade'), { name: confirmDelete.grade.name })}
+              description={t('deleteGradeDesc')}
               details={[
-                `${impact.semesterCount} semester(s)`,
-                `${impact.subjectCount} subject(s)`,
-                `${impact.examCount} exam(s)`,
+                `${impact.semesterCount} ${impact.semesterCount === 1 ? t('semesterSingular') : t('semesterPlural')}`,
+                `${impact.subjectCount} ${impact.subjectCount === 1 ? t('subjectSingular') : t('subjectPlural')}`,
+                `${impact.examCount} ${impact.examCount === 1 ? t('examSingular') : t('examPlural')}`,
               ]}
-              confirmLabel="Delete Grade"
+              confirmLabel={t('deleteGradeBtn')}
               destructive
               onCancel={() => setConfirmDelete(null)}
               onConfirm={() => {
@@ -1207,13 +1225,13 @@ export default function App() {
           const impact = countSemesterDeleteImpact(workspace, confirmDelete.sem.id);
           return (
             <ConfirmModal
-              title={`Delete "${confirmDelete.sem.name}"?`}
-              description="This removes the semester and all subjects and exams inside it."
+              title={formatTranslation(t('deleteConfirmSemester'), { name: confirmDelete.sem.name })}
+              description={t('deleteSemesterDesc')}
               details={[
-                `${impact.subjectCount} subject(s)`,
-                `${impact.examCount} exam(s)`,
+                `${impact.subjectCount} ${impact.subjectCount === 1 ? t('subjectSingular') : t('subjectPlural')}`,
+                `${impact.examCount} ${impact.examCount === 1 ? t('examSingular') : t('examPlural')}`,
               ]}
-              confirmLabel="Delete Semester"
+              confirmLabel={t('deleteSemesterBtn')}
               destructive
               onCancel={() => setConfirmDelete(null)}
               onConfirm={() => {
@@ -1231,13 +1249,13 @@ export default function App() {
         const impact = countSubjectDeleteImpact(workspace, confirmDelete.subject.id);
         return (
           <ConfirmModal
-            title={`Delete "${confirmDelete.subject.name}"?`}
-            description="This removes the subject, its grade records, and all exams and questions inside it."
+            title={formatTranslation(t('deleteConfirmSubject'), { name: confirmDelete.subject.name })}
+            description={t('deleteSubjectDesc')}
             details={[
-              `${impact.examCount} exam(s)`,
-              `${impact.questionCount} question(s)`,
+              `${impact.examCount} ${impact.examCount === 1 ? t('examSingular') : t('examPlural')}`,
+              `${impact.questionCount} ${impact.questionCount === 1 ? t('questionSingular') : t('questionPlural')}`,
             ]}
-            confirmLabel="Delete Subject"
+            confirmLabel={t('deleteSubjectBtn')}
             destructive
             onCancel={() => setConfirmDelete(null)}
             onConfirm={() => {

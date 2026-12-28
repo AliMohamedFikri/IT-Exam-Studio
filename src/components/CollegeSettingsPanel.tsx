@@ -11,6 +11,7 @@ import {
   normalizeCollegeConfig,
 } from '../utils/gradingEngine';
 import { makeId } from '../utils/workspaceStore';
+import { formatTranslation, useLanguage } from '../i18n/LanguageContext';
 
 interface CollegeSettingsPanelProps {
   collegeConfig: CollegeGradingConfig;
@@ -27,6 +28,7 @@ export function CollegeSettingsPanel({
   onCancel,
   compact = false,
 }: CollegeSettingsPanelProps) {
+  const { t } = useLanguage();
   const [draft, setDraft] = useState<CollegeGradingConfig>(() =>
     normalizeCollegeConfig(collegeConfig),
   );
@@ -115,8 +117,8 @@ export function CollegeSettingsPanel({
     onSave(normalized, applyToUngraded);
     setSavedFeedback(
       applyToUngraded && ungradedSubjectCount > 0
-        ? `College settings saved and applied to ${ungradedSubjectCount} ungraded subject(s).`
-        : 'College settings saved. Every new subject will use this blueprint automatically.',
+        ? formatTranslation(t('collegeSettingsAppliedMsg'), { count: ungradedSubjectCount })
+        : t('collegeSettingsSavedMsg'),
     );
   };
 
@@ -126,20 +128,23 @@ export function CollegeSettingsPanel({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
         <div>
           <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-            College Grading Blueprint
+            {t('collegeBlueprintTitle')}
           </h3>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Applied automatically whenever you create a new subject. Each subject can still customize its own weights anytime.
+            {t('collegeBlueprintDesc')}
           </p>
         </div>
-        <div className="text-right tabular-nums">
+        <div className="text-end tabular-nums">
           <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Default Total Score
+            {t('defaultTotalScore')}
           </p>
           <p className="font-mono text-lg font-bold text-slate-900 dark:text-slate-100">
-            {totalSubjectMax} pts{' '}
+            <span dir="ltr">{totalSubjectMax} {t('pts')}</span>{' '}
             <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
-              (Final {draft.finalExamMax} + CW {Math.round(courseworkTotal * 100) / 100})
+              {formatTranslation(t('finalAndCwShort'), {
+                finalMax: draft.finalExamMax,
+                cwMax: Math.round(courseworkTotal * 100) / 100,
+              })}
             </span>
           </p>
         </div>
@@ -148,7 +153,7 @@ export function CollegeSettingsPanel({
       {/* Primary Inputs: Final Exam, Credit Hours, Passing % */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-          Final Exam Label
+          {t('finalExamLabelField')}
           <input
             type="text"
             value={draft.finalExamLabel}
@@ -156,13 +161,13 @@ export function CollegeSettingsPanel({
               setDraft((p) => ({ ...p, finalExamLabel: e.target.value }));
               setSavedFeedback(null);
             }}
-            placeholder="Final Exam"
+            placeholder={t('finalExamSection')}
             className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
           />
         </label>
 
         <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-          Final Exam Max Score
+          {t('finalExamMaxScore')}
           <input
             type="number"
             min={0}
@@ -181,7 +186,7 @@ export function CollegeSettingsPanel({
         </label>
 
         <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-          Default Credit Hours
+          {t('defaultCreditHours')}
           <input
             type="number"
             min={0.5}
@@ -200,7 +205,7 @@ export function CollegeSettingsPanel({
         </label>
 
         <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-          Passing Threshold (%)
+          {t('passingThresholdPercent')}
           <input
             type="number"
             min={0}
@@ -224,10 +229,12 @@ export function CollegeSettingsPanel({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Coursework Components ({Math.round(courseworkTotal * 100) / 100} pts)
+              {formatTranslation(t('courseworkComponentsTitle'), {
+                pts: Math.round(courseworkTotal * 100) / 100,
+              })}
             </h4>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Customize Midterm, Oral, Practical, Quizzes, or Assignments.
+              {t('courseworkComponentsDesc')}
             </p>
           </div>
           <button
@@ -236,13 +243,13 @@ export function CollegeSettingsPanel({
             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:hover:bg-slate-800"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            Add Component
+            {t('addComponent')}
           </button>
         </div>
 
         {draft.courseworkItems.length === 0 ? (
           <p className="rounded-xl border border-dashed border-slate-200 px-4 py-4 text-center text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
-            No default coursework components. Click Add Component to include Midterm, Oral, Practical, or Quizzes.
+            {t('noDefaultComponents')}
           </p>
         ) : (
           <div className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
@@ -263,7 +270,7 @@ export function CollegeSettingsPanel({
                   className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                 />
                 <label className="flex shrink-0 items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-                  Max
+                  {t('maxLabel')}
                   <input
                     type="number"
                     min={0}
@@ -298,10 +305,14 @@ export function CollegeSettingsPanel({
         <div className="flex items-center justify-between gap-2">
           <div>
             <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              4.0 GPA Scale Mapping
+              {t('gpaScaleMapping')}
             </h4>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {draft.gpaScale.length} grade bands · Top band A+ ≥ {draft.gpaScale[0]?.minPercent ?? 95}% ({(draft.gpaScale[0]?.points ?? 4).toFixed(2)})
+              {formatTranslation(t('gpaBandsSummary'), {
+                count: draft.gpaScale.length,
+                min: draft.gpaScale[0]?.minPercent ?? 95,
+                pts: (draft.gpaScale[0]?.points ?? 4).toFixed(2),
+              })}
             </p>
           </div>
           <button
@@ -309,7 +320,7 @@ export function CollegeSettingsPanel({
             onClick={() => setShowScale((prev) => !prev)}
             className="whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
           >
-            {showScale ? 'Hide GPA Scale' : 'Customize GPA Scale'}
+            {showScale ? t('hideGpaScale') : t('customizeGpaScale')}
           </button>
         </div>
 
@@ -365,7 +376,7 @@ export function CollegeSettingsPanel({
                     disabled={draft.gpaScale.length <= 1}
                     onClick={() => removeScaleBand(idx)}
                     aria-label={`Remove ${band.letter}`}
-                    className="ml-auto rounded p-1 text-slate-400 hover:text-red-600 disabled:opacity-30 dark:hover:text-red-400"
+                    className="ms-auto rounded p-1 text-slate-400 hover:text-red-600 disabled:opacity-30 dark:hover:text-red-400"
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -378,7 +389,7 @@ export function CollegeSettingsPanel({
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:underline dark:text-blue-400"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Add GPA Band
+              {t('addGpaBand')}
             </button>
           </div>
         )}
@@ -395,8 +406,10 @@ export function CollegeSettingsPanel({
               className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600 dark:border-slate-700"
             />
             <span>
-              Also update the grading structure of {ungradedSubjectCount} existing ungraded{' '}
-              {ungradedSubjectCount === 1 ? 'subject' : 'subjects'} (subjects with entered scores stay untouched)
+              {formatTranslation(t('applyToUngradedDetail'), {
+                count: ungradedSubjectCount,
+                word: ungradedSubjectCount === 1 ? t('subjectSingular') : t('subjectPlural'),
+              })}
             </span>
           </label>
         )}
@@ -418,7 +431,7 @@ export function CollegeSettingsPanel({
             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            Reset to Standard (60 + 40 = 100)
+            {t('resetToStandard')}
           </button>
 
           <div className="flex items-center gap-2">
@@ -428,7 +441,7 @@ export function CollegeSettingsPanel({
                 onClick={onCancel}
                 className="whitespace-nowrap rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
               >
-                Close
+                {t('close')}
               </button>
             )}
             <button
@@ -436,7 +449,7 @@ export function CollegeSettingsPanel({
               onClick={handleSave}
               className="whitespace-nowrap rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
             >
-              Save College Settings
+              {t('saveCollegeSettings')}
             </button>
           </div>
         </div>

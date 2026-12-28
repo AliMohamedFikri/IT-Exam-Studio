@@ -7,6 +7,7 @@ import {
   ChevronRight,
   FolderPlus,
   History,
+  Languages,
   LayoutDashboard,
   LogIn,
   Moon,
@@ -30,6 +31,7 @@ import {
   getSubjectsBySemester,
   resolveActiveSemester,
 } from '../utils/workspaceStore';
+import { useLanguage } from '../i18n/LanguageContext';
 
 interface WorkspaceSidebarProps {
   workspace: WorkspaceState;
@@ -92,6 +94,7 @@ export function WorkspaceSidebar({
   onReorderSubject,
   onDeleteSubject,
 }: WorkspaceSidebarProps) {
+  const { lang, toggleLang, t } = useLanguage();
   const activeSemester = resolveActiveSemester(workspace);
 
   const [expandedGrades, setExpandedGrades] = useState<Set<string>>(() => {
@@ -107,7 +110,6 @@ export function WorkspaceSidebar({
   });
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
-  // Auto-expand parent Grade & Semester whenever activeSubjectId or activeSemester changes
   useEffect(() => {
     if (activeSemester) {
       setExpandedSemesters((prev) =>
@@ -165,30 +167,30 @@ export function WorkspaceSidebar({
   };
 
   const navItems = [
-    { id: 'dashboard', label: 'Grade Status', icon: LayoutDashboard },
-    { id: 'history', label: 'Attempt History', icon: History },
-    { id: 'settings', label: 'Settings', icon: Settings },
+    { id: 'dashboard', label: t('navGradeStatus'), icon: LayoutDashboard },
+    { id: 'history', label: t('navAttemptHistory'), icon: History },
+    { id: 'settings', label: t('navSettings'), icon: Settings },
   ] as const;
 
-  // Compact Gemini-style shrunk rail for desktop
+  // Compact rail for desktop
   const collapsedRail = (
     <div className="flex h-full flex-col items-center justify-between bg-white py-3 text-slate-800 dark:bg-slate-950 dark:text-slate-200">
       <div className="flex flex-col items-center gap-2">
         <button
           type="button"
           onClick={onToggleCollapse}
-          aria-label="Expand side menu"
-          title="Expand side menu"
+          aria-label={t('expandSideMenu')}
+          title={t('expandSideMenu')}
           className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-900 dark:hover:text-slate-100"
         >
-          <PanelLeftOpen className="h-5 w-5" aria-hidden="true" />
+          <PanelLeftOpen className="h-5 w-5 rtl:rotate-180" aria-hidden="true" />
         </button>
 
         <button
           type="button"
           onClick={onQuickAddSubject}
-          aria-label="New subject"
-          title="New subject"
+          aria-label={t('newSubject')}
+          title={t('newSubject')}
           className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-blue-700 text-white transition-colors hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
@@ -224,9 +226,19 @@ export function WorkspaceSidebar({
       <div className="flex flex-col items-center gap-2">
         <button
           type="button"
+          onClick={toggleLang}
+          aria-label={lang === 'en' ? t('switchToArabic') : t('switchToEnglish')}
+          title={lang === 'en' ? t('arabic') : t('english')}
+          className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 font-mono text-[11px] font-bold text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+        >
+          {t('shortLangToggle')}
+        </button>
+
+        <button
+          type="button"
           onClick={onToggleTheme}
-          aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          title={theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
+          aria-label={theme === 'dark' ? t('switchToLight') : t('switchToDark')}
+          title={theme === 'dark' ? t('lightMode') : t('darkMode')}
           className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
         >
           {theme === 'dark' ? (
@@ -240,7 +252,7 @@ export function WorkspaceSidebar({
           <button
             type="button"
             onClick={() => closeMenusAndNavigate(() => onSelectView('settings'))}
-            aria-label={`Account: ${authUser.displayName}`}
+            aria-label={t('accountLabel', { name: authUser.displayName })}
             title={authUser.displayName}
             className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-100 dark:border-slate-800 dark:hover:bg-slate-900"
           >
@@ -261,8 +273,8 @@ export function WorkspaceSidebar({
           <button
             type="button"
             onClick={onSignIn}
-            aria-label="Sign in with Google"
-            title="Sign in with Google"
+            aria-label={t('signInWithGoogle')}
+            title={t('signInWithGoogle')}
             className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 text-blue-700 hover:bg-blue-50 dark:border-slate-800 dark:text-blue-400 dark:hover:bg-blue-950/40"
           >
             <LogIn className="h-4 w-4" aria-hidden="true" />
@@ -272,7 +284,7 @@ export function WorkspaceSidebar({
     </div>
   );
 
-  // Full expanded sidebar content (used when desktop expanded OR mobile slide-over drawer)
+  // Full expanded sidebar content
   const expandedContent = (isDesktop: boolean) => (
     <div className="flex h-full flex-col bg-white text-slate-800 dark:bg-slate-950 dark:text-slate-200">
       {/* Brand header + Collapse toggle */}
@@ -283,24 +295,24 @@ export function WorkspaceSidebar({
           className="font-display flex min-w-0 items-center gap-2 whitespace-nowrap text-base font-bold tracking-tight text-slate-900 hover:text-blue-700 dark:text-slate-100 dark:hover:text-blue-400"
         >
           <BookOpen className="h-5 w-5 shrink-0 text-blue-700 dark:text-blue-400" aria-hidden="true" />
-          <span className="truncate">IT Exam Studio</span>
+          <span className="truncate">{t('appName')}</span>
         </button>
 
         {isDesktop ? (
           <button
             type="button"
             onClick={onToggleCollapse}
-            aria-label="Shrink side menu"
-            title="Shrink side menu"
+            aria-label={t('shrinkSideMenu')}
+            title={t('shrinkSideMenu')}
             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
           >
-            <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+            <PanelLeftClose className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
           </button>
         ) : (
           <button
             type="button"
             onClick={onCloseMobile}
-            aria-label="Close navigation menu"
+            aria-label={t('closeNavMenu')}
             className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="h-5 w-5" aria-hidden="true" />
@@ -319,7 +331,7 @@ export function WorkspaceSidebar({
               type="button"
               onClick={() => closeMenusAndNavigate(() => onSelectView(item.id))}
               aria-current={isActive ? 'page' : undefined}
-              className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
+              className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-start text-sm font-medium transition-colors ${
                 isActive
                   ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-900 dark:hover:text-slate-100'
@@ -336,7 +348,7 @@ export function WorkspaceSidebar({
       <div className="flex-1 overflow-y-auto px-2 py-3">
         <div className="mb-2 flex items-center justify-between px-2">
           <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-            Academic Tree
+            {t('academicTree')}
           </span>
           <button
             type="button"
@@ -344,22 +356,22 @@ export function WorkspaceSidebar({
               setOpenMenuId(null);
               onAddGrade();
             }}
-            title="Add Grade"
-            aria-label="Add Grade"
+            title={t('addGrade')}
+            aria-label={t('addGrade')}
             className="inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/50"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            Grade
+            {t('addGradeShort')}
           </button>
         </div>
 
         {grades.length === 0 ? (
           <div className="mx-2 rounded-xl border border-dashed border-slate-200 p-4 text-center dark:border-slate-800">
             <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
-              No grades yet
+              {t('noGradesYet')}
             </p>
             <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-              Create your first grade and semester to organize subjects.
+              {t('noGradesHint')}
             </p>
             <button
               type="button"
@@ -370,7 +382,7 @@ export function WorkspaceSidebar({
               className="mt-2.5 inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Add Grade
+              {t('addGrade')}
             </button>
           </div>
         ) : (
@@ -381,24 +393,24 @@ export function WorkspaceSidebar({
               const menuKey = `g-${grade.id}`;
               return (
                 <li key={grade.id} className="relative">
-                  <div className="group flex items-center rounded-lg pr-1 hover:bg-slate-100 dark:hover:bg-slate-900">
+                  <div className="group flex items-center rounded-lg pe-1 hover:bg-slate-100 dark:hover:bg-slate-900">
                     <button
                       type="button"
                       onClick={() => toggleGrade(grade.id)}
                       aria-expanded={isGradeOpen}
-                      className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-sm font-semibold text-slate-800 dark:text-slate-200"
+                      className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-start text-sm font-semibold text-slate-800 dark:text-slate-200"
                     >
                       {isGradeOpen ? (
                         <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
                       ) : (
-                        <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+                        <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 rtl:rotate-180" aria-hidden="true" />
                       )}
                       <span className="truncate">{grade.name}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setOpenMenuId(openMenuId === menuKey ? null : menuKey)}
-                      aria-label={`Actions for ${grade.name}`}
+                      aria-label={grade.name}
                       className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                     >
                       <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
@@ -406,7 +418,7 @@ export function WorkspaceSidebar({
                   </div>
 
                   {openMenuId === menuKey && (
-                    <div className="absolute right-2 top-8 z-40 w-44 rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                    <div className="absolute end-2 top-8 z-40 w-44 rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
                       <button
                         type="button"
                         onClick={() => {
@@ -414,9 +426,9 @@ export function WorkspaceSidebar({
                           setExpandedGrades((p) => new Set(p).add(grade.id));
                           onAddSemester(grade.id);
                         }}
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                        className="flex w-full items-center gap-2 px-3 py-1.5 text-start text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
                       >
-                        <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" /> Add Semester
+                        <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" /> {t('addSemester')}
                       </button>
                       <button
                         type="button"
@@ -424,9 +436,9 @@ export function WorkspaceSidebar({
                           setOpenMenuId(null);
                           onRenameGrade(grade);
                         }}
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                        className="flex w-full items-center gap-2 px-3 py-1.5 text-start text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
                       >
-                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Rename Grade
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> {t('renameGrade')}
                       </button>
                       {gIdx > 0 && (
                         <button
@@ -435,9 +447,9 @@ export function WorkspaceSidebar({
                             setOpenMenuId(null);
                             onReorderGrade(grade.id, 'up');
                           }}
-                          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                          className="flex w-full items-center gap-2 px-3 py-1.5 text-start text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
                         >
-                          <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" /> Move Up
+                          <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" /> {t('moveUp')}
                         </button>
                       )}
                       {gIdx < grades.length - 1 && (
@@ -447,9 +459,9 @@ export function WorkspaceSidebar({
                             setOpenMenuId(null);
                             onReorderGrade(grade.id, 'down');
                           }}
-                          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                          className="flex w-full items-center gap-2 px-3 py-1.5 text-start text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
                         >
-                          <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" /> Move Down
+                          <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" /> {t('moveDown')}
                         </button>
                       )}
                       <button
@@ -458,15 +470,15 @@ export function WorkspaceSidebar({
                           setOpenMenuId(null);
                           onDeleteGrade(grade);
                         }}
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                        className="flex w-full items-center gap-2 px-3 py-1.5 text-start text-xs text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
                       >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete Grade
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> {t('deleteGrade')}
                       </button>
                     </div>
                   )}
 
                   {isGradeOpen && (
-                    <ul className="mt-0.5 space-y-0.5 pl-4">
+                    <ul className="mt-0.5 space-y-0.5 ps-4">
                       {semesters.map((sem) => {
                         const isSemOpen = expandedSemesters.has(sem.id);
                         const isActiveSem = activeSemester?.id === sem.id;
@@ -474,28 +486,28 @@ export function WorkspaceSidebar({
                         const semMenuKey = `sem-${sem.id}`;
                         return (
                           <li key={sem.id} className="relative">
-                            <div className="group flex items-center rounded-lg pr-1 hover:bg-slate-100 dark:hover:bg-slate-900">
+                            <div className="group flex items-center rounded-lg pe-1 hover:bg-slate-100 dark:hover:bg-slate-900">
                               <button
                                 type="button"
                                 onClick={() => toggleSemester(sem.id)}
                                 aria-expanded={isSemOpen}
-                                className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-xs font-medium text-slate-600 dark:text-slate-300"
+                                className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-start text-xs font-medium text-slate-600 dark:text-slate-300"
                               >
                                 {isSemOpen ? (
                                   <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
                                 ) : (
-                                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400 rtl:rotate-180" aria-hidden="true" />
                                 )}
                                 <span className="truncate">{sem.name}</span>
-                                <span className="ml-auto font-mono text-[10px] text-slate-400 tabular-nums">
+                                <span className="ms-auto font-mono text-[10px] text-slate-400 tabular-nums">
                                   {subjects.length}
                                 </span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => onSetActiveSemester(sem.id)}
-                                title={isActiveSem ? 'Active Semester on Home' : `Set ${sem.name} as Active Semester`}
-                                aria-label={isActiveSem ? 'Active Semester on Home' : `Set ${sem.name} as Active Semester`}
+                                title={isActiveSem ? t('activeSemesterOnHome') : t('setActiveSemester')}
+                                aria-label={isActiveSem ? t('activeSemesterOnHome') : t('setActiveSemester')}
                                 className={`rounded p-1 transition-colors ${
                                   isActiveSem
                                     ? 'text-amber-600 dark:text-amber-400'
@@ -514,8 +526,8 @@ export function WorkspaceSidebar({
                                   setExpandedSemesters((p) => new Set(p).add(sem.id));
                                   onAddSubject(sem.id);
                                 }}
-                                title={`Add subject to ${grade.name} ${sem.name}`}
-                                aria-label={`Add subject to ${grade.name} ${sem.name}`}
+                                title={t('addSubject')}
+                                aria-label={t('addSubject')}
                                 className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-blue-700 dark:hover:bg-slate-800 dark:hover:text-blue-400"
                               >
                                 <Plus className="h-3 w-3" aria-hidden="true" />
@@ -523,7 +535,7 @@ export function WorkspaceSidebar({
                               <button
                                 type="button"
                                 onClick={() => setOpenMenuId(openMenuId === semMenuKey ? null : semMenuKey)}
-                                aria-label={`Actions for ${grade.name} ${sem.name}`}
+                                aria-label={sem.name}
                                 className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                               >
                                 <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
@@ -531,16 +543,16 @@ export function WorkspaceSidebar({
                             </div>
 
                             {openMenuId === semMenuKey && (
-                              <div className="absolute right-2 top-7 z-40 w-48 rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                              <div className="absolute end-2 top-7 z-40 w-48 rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setOpenMenuId(null);
                                     onSetActiveSemester(sem.id);
                                   }}
-                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-start text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
                                 >
-                                  <Star className="h-3.5 w-3.5" aria-hidden="true" /> Set as Active Semester
+                                  <Star className="h-3.5 w-3.5" aria-hidden="true" /> {t('setActiveSemester')}
                                 </button>
                                 <button
                                   type="button"
@@ -548,9 +560,9 @@ export function WorkspaceSidebar({
                                     setOpenMenuId(null);
                                     onAddSubject(sem.id);
                                   }}
-                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-start text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
                                 >
-                                  <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add Subject
+                                  <Plus className="h-3.5 w-3.5" aria-hidden="true" /> {t('addSubject')}
                                 </button>
                                 <button
                                   type="button"
@@ -558,9 +570,9 @@ export function WorkspaceSidebar({
                                     setOpenMenuId(null);
                                     onRenameSemester(sem);
                                   }}
-                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-start text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
                                 >
-                                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Rename Semester
+                                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> {t('renameSemester')}
                                 </button>
                                 <button
                                   type="button"
@@ -568,9 +580,9 @@ export function WorkspaceSidebar({
                                     setOpenMenuId(null);
                                     onMoveSemester(sem);
                                   }}
-                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-start text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
                                 >
-                                  <MoveRight className="h-3.5 w-3.5" aria-hidden="true" /> Move to Grade…
+                                  <MoveRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" /> {t('moveToGrade')}
                                 </button>
                                 <button
                                   type="button"
@@ -578,15 +590,15 @@ export function WorkspaceSidebar({
                                     setOpenMenuId(null);
                                     onDeleteSemester(sem);
                                   }}
-                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-start text-xs text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
                                 >
-                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete Semester
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> {t('deleteSemester')}
                                 </button>
                               </div>
                             )}
 
                             {isSemOpen && (
-                              <ul className="mt-0.5 space-y-0.5 pl-4">
+                              <ul className="mt-0.5 space-y-0.5 ps-4">
                                 {subjects.map((sub, sIdx) => {
                                   const isActiveSub =
                                     activeView === 'subject' && activeSubjectId === sub.id;
@@ -595,7 +607,7 @@ export function WorkspaceSidebar({
                                   return (
                                     <li key={sub.id} className="relative">
                                       <div
-                                        className={`flex items-center rounded-lg pr-1 transition-colors ${
+                                        className={`flex items-center rounded-lg pe-1 transition-colors ${
                                           isActiveSub
                                             ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
                                             : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-900'
@@ -606,10 +618,10 @@ export function WorkspaceSidebar({
                                           onClick={() =>
                                             closeMenusAndNavigate(() => onSelectSubject(sub.id))
                                           }
-                                          className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2 py-1.5 text-left text-xs font-medium"
+                                          className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2 py-1.5 text-start text-xs font-medium"
                                         >
                                           <span className="truncate">{sub.name}</span>
-                                          <span className="shrink-0 font-mono text-[10px] opacity-70 tabular-nums">
+                                          <span dir="ltr" className="shrink-0 font-mono text-[10px] opacity-70 tabular-nums">
                                             {eCount}E
                                           </span>
                                         </button>
@@ -618,7 +630,7 @@ export function WorkspaceSidebar({
                                           onClick={() =>
                                             setOpenMenuId(openMenuId === subMenuKey ? null : subMenuKey)
                                           }
-                                          aria-label={`Actions for ${sub.name}`}
+                                          aria-label={sub.name}
                                           className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                                         >
                                           <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
@@ -626,16 +638,16 @@ export function WorkspaceSidebar({
                                       </div>
 
                                       {openMenuId === subMenuKey && (
-                                        <div className="absolute right-2 top-7 z-40 w-44 rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                                        <div className="absolute end-2 top-7 z-40 w-44 rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
                                           <button
                                             type="button"
                                             onClick={() => {
                                               setOpenMenuId(null);
                                               onEditSubject(sub);
                                             }}
-                                            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                            className="flex w-full items-center gap-2 px-3 py-1.5 text-start text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
                                           >
-                                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit Details
+                                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> {t('editDetails')}
                                           </button>
                                           <button
                                             type="button"
@@ -643,9 +655,9 @@ export function WorkspaceSidebar({
                                               setOpenMenuId(null);
                                               onMoveSubject(sub);
                                             }}
-                                            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                            className="flex w-full items-center gap-2 px-3 py-1.5 text-start text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
                                           >
-                                            <MoveRight className="h-3.5 w-3.5" aria-hidden="true" /> Move to Semester…
+                                            <MoveRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" /> {t('moveToSemester')}
                                           </button>
                                           {sIdx > 0 && (
                                             <button
@@ -654,9 +666,9 @@ export function WorkspaceSidebar({
                                                 setOpenMenuId(null);
                                                 onReorderSubject(sub.id, 'up');
                                               }}
-                                              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                              className="flex w-full items-center gap-2 px-3 py-1.5 text-start text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
                                             >
-                                              <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" /> Move Up
+                                              <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" /> {t('moveUp')}
                                             </button>
                                           )}
                                           {sIdx < subjects.length - 1 && (
@@ -666,9 +678,9 @@ export function WorkspaceSidebar({
                                                 setOpenMenuId(null);
                                                 onReorderSubject(sub.id, 'down');
                                               }}
-                                              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                              className="flex w-full items-center gap-2 px-3 py-1.5 text-start text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
                                             >
-                                              <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" /> Move Down
+                                              <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" /> {t('moveDown')}
                                             </button>
                                           )}
                                           <button
@@ -677,9 +689,9 @@ export function WorkspaceSidebar({
                                               setOpenMenuId(null);
                                               onDeleteSubject(sub);
                                             }}
-                                            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                                            className="flex w-full items-center gap-2 px-3 py-1.5 text-start text-xs text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
                                           >
-                                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete Subject
+                                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> {t('deleteSubject')}
                                           </button>
                                         </div>
                                       )}
@@ -688,7 +700,7 @@ export function WorkspaceSidebar({
                                 })}
                                 {subjects.length === 0 && (
                                   <li className="px-2 py-1 text-[11px] text-slate-400 dark:text-slate-500">
-                                    No subjects yet
+                                    {t('noSubjectsYet')}
                                   </li>
                                 )}
                               </ul>
@@ -698,7 +710,7 @@ export function WorkspaceSidebar({
                       })}
                       {semesters.length === 0 && (
                         <li className="px-2 py-1 text-[11px] text-slate-400 dark:text-slate-500">
-                          No semesters
+                          {t('noSemesters')}
                         </li>
                       )}
                     </ul>
@@ -710,13 +722,13 @@ export function WorkspaceSidebar({
         )}
       </div>
 
-      {/* Footer: Account chip + theme toggle */}
+      {/* Footer: Account chip + language + theme toggle */}
       <div className="shrink-0 space-y-2 border-t border-slate-200 p-3 dark:border-slate-800">
         {authUser ? (
           <button
             type="button"
             onClick={() => closeMenusAndNavigate(() => onSelectView('settings'))}
-            className="flex w-full items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-left text-xs hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800"
+            className="flex w-full items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-start text-xs hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800"
           >
             {authUser.photoURL ? (
               <img
@@ -744,32 +756,44 @@ export function WorkspaceSidebar({
             className="flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
           >
             <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-            Sign in with Google
+            {t('signInWithGoogle')}
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={onToggleTheme}
-          className="flex w-full items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-        >
-          <span>{theme === 'dark' ? 'Dark Mode' : 'Light Mode'}</span>
-          {theme === 'dark' ? (
-            <Sun className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-          ) : (
-            <Moon className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-          )}
-        </button>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={toggleLang}
+            aria-label={lang === 'en' ? t('switchToArabic') : t('switchToEnglish')}
+            className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            <Languages className="h-3.5 w-3.5 shrink-0 text-blue-700 dark:text-blue-400" aria-hidden="true" />
+            <span>{lang === 'en' ? t('arabic') : t('english')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            {theme === 'dark' ? (
+              <Sun className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden="true" />
+            ) : (
+              <Moon className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
+            )}
+            <span>{theme === 'dark' ? t('darkMode') : t('lightMode')}</span>
+          </button>
+        </div>
       </div>
     </div>
   );
 
   return (
     <>
-      {/* Desktop Gemini-style collapsible sidebar (64px compact icon rail when collapsed, 272px when expanded) */}
+      {/* Desktop collapsible sidebar */}
       <aside
         aria-label="Desktop workspace navigation"
-        className={`hidden shrink-0 border-r border-slate-200 lg:sticky lg:top-0 lg:block lg:h-screen dark:border-slate-800 ${
+        className={`hidden shrink-0 border-e border-slate-200 lg:sticky lg:top-0 lg:block lg:h-screen dark:border-slate-800 ${
           collapsed ? 'w-16' : 'w-[272px]'
         }`}
       >
@@ -788,7 +812,7 @@ export function WorkspaceSidebar({
             className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
             onClick={onCloseMobile}
           />
-          <div className="relative z-10 w-[280px] max-w-[85vw] border-r border-slate-200 shadow-2xl dark:border-slate-800">
+          <div className="relative z-10 w-[280px] max-w-[85vw] border-e border-slate-200 shadow-2xl dark:border-slate-800">
             {expandedContent(false)}
           </div>
         </div>

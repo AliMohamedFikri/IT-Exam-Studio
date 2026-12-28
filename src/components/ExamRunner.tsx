@@ -16,6 +16,7 @@ import {
   resolveQuestions,
 } from '../utils/examEngine';
 import { QuestionDiagram } from './QuestionDiagram';
+import { formatTranslation, useLanguage } from '../i18n/LanguageContext';
 
 interface ExamRunnerProps {
   session: ActiveExamSession;
@@ -36,6 +37,7 @@ export function ExamRunner({
   onExit,
   onDiscardSession,
 }: ExamRunnerProps) {
+  const { t } = useLanguage();
   const [paletteFilter, setPaletteFilter] = useState<PaletteFilter>('all');
   const [confirmSubmit, setConfirmSubmit] = useState(false);
 
@@ -126,7 +128,7 @@ export function ExamRunner({
   if (!question) {
     return (
       <div className="mx-auto max-w-xl px-4 py-16 text-center">
-        <p className="text-slate-600 dark:text-slate-400">No questions available for this session.</p>
+        <p className="text-slate-600 dark:text-slate-400">{t('noQuestionsAvailable')}</p>
         <button
           type="button"
           onClick={() => {
@@ -135,7 +137,7 @@ export function ExamRunner({
           }}
           className="mt-4 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
         >
-          Clear &amp; Back to Overview
+          {t('clearAndBackOverview')}
         </button>
       </div>
     );
@@ -165,14 +167,14 @@ export function ExamRunner({
               onClick={onExit}
               className="font-medium text-blue-700 hover:underline dark:text-blue-400"
             >
-              Save & Exit
+              {t('saveAndExit')}
             </button>
             <span aria-hidden="true">·</span>
-            <span>{session.mode === 'practice' ? 'Practice Mode' : 'Timed Exam Mode'}</span>
+            <span>{session.mode === 'practice' ? t('practiceMode') : t('timedExamMode')}</span>
             {session.mindFilter !== 'all' && (
               <>
                 <span aria-hidden="true">·</span>
-                <span>{session.mindFilter === 'doctor' ? 'Doctor-Mind Only' : 'Non-Doctor Only'}</span>
+                <span>{session.mindFilter === 'doctor' ? t('doctorMindOnly') : t('nonDoctorOnly')}</span>
               </>
             )}
           </div>
@@ -182,19 +184,19 @@ export function ExamRunner({
         </div>
 
         <div className="flex items-center gap-4 text-sm tabular-nums">
-          <span className="inline-flex items-center gap-1.5 font-mono text-slate-700 dark:text-slate-300">
+          <span dir="ltr" className="inline-flex items-center gap-1.5 font-mono text-slate-700 dark:text-slate-300">
             <Clock className="h-4 w-4 text-slate-500" aria-hidden="true" />
             {remainingSeconds !== null ? formatDuration(remainingSeconds) : formatDuration(session.elapsedSeconds)}
           </span>
           <span className="text-slate-500 dark:text-slate-400">
-            {answeredCount}/{total} answered
+            {formatTranslation(t('answeredCount'), { answered: answeredCount, total })}
           </span>
           <button
             type="button"
             onClick={() => setConfirmSubmit(true)}
             className="shrink-0 whitespace-nowrap rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:bg-blue-600 dark:hover:bg-blue-500"
           >
-            Submit Exam
+            {t('submitExam')}
           </button>
         </div>
       </div>
@@ -210,12 +212,16 @@ export function ExamRunner({
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 tabular-nums dark:text-slate-400">
               <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                Question {safeIndex + 1} of {total}
+                {formatTranslation(t('questionOfTotal'), { current: safeIndex + 1, total })}
               </span>
               <span aria-hidden="true">·</span>
-              <span>{question.chapter !== undefined ? `Ch ${question.chapter}` : question.topic}</span>
+              <span>
+                {question.chapter !== undefined
+                  ? formatTranslation(t('chShort'), { num: question.chapter })
+                  : question.topic}
+              </span>
               <span aria-hidden="true">·</span>
-              <span>{question.format === 'mcq' ? 'MCQ' : 'True / False'}</span>
+              <span>{question.format === 'mcq' ? t('mcqShort') : t('tfShort')}</span>
               <span aria-hidden="true">·</span>
               <span>{CATEGORY_LABELS[question.category]}</span>
               <span aria-hidden="true">·</span>
@@ -241,12 +247,12 @@ export function ExamRunner({
               }`}
             >
               <Flag className="h-3.5 w-3.5" aria-hidden="true" />
-              {isFlagged ? 'Flagged' : 'Flag'}
+              {isFlagged ? t('flaggedQuestion') : t('flagQuestion')}
             </button>
           </div>
 
           <p className="mt-3 text-xs font-medium text-slate-500 dark:text-slate-400">
-            Topic: {question.topic}
+            {formatTranslation(t('topicLabel'), { topic: question.topic })}
           </p>
 
           <h2 className="mt-3 font-sans text-lg font-medium leading-relaxed text-slate-900 dark:text-slate-100">
@@ -270,11 +276,11 @@ export function ExamRunner({
                 if (isCorrectOption) {
                   rowClass =
                     'border-emerald-600 bg-emerald-50/70 dark:border-emerald-500 dark:bg-emerald-950/40';
-                  stateText = 'Correct';
+                  stateText = t('correctChoice');
                 } else if (isSelected && !isCorrectOption) {
                   rowClass =
                     'border-red-600 bg-red-50/70 dark:border-red-500 dark:bg-red-950/40';
-                  stateText = 'Your choice';
+                  stateText = t('yourChoice');
                 } else {
                   rowClass = 'border-slate-200 bg-slate-50/60 opacity-75 dark:border-slate-800 dark:bg-slate-950/50';
                 }
@@ -290,7 +296,7 @@ export function ExamRunner({
                   role="radio"
                   aria-checked={isSelected}
                   onClick={() => handleSelectOption(idx)}
-                  className={`flex min-h-12 w-full items-start gap-3 rounded-xl border px-4 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${rowClass}`}
+                  className={`flex min-h-12 w-full items-start gap-3 rounded-xl border px-4 py-3 text-start transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${rowClass}`}
                 >
                   <span
                     className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border font-mono text-xs font-semibold ${
@@ -343,19 +349,19 @@ export function ExamRunner({
                 {selectedOption === question.correctIndex ? (
                   <>
                     <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
-                    Correct answer
+                    {t('correctAnswerBanner')}
                   </>
                 ) : (
                   <>
                     <AlertCircle className="h-4 w-4 text-red-700 dark:text-red-400" aria-hidden="true" />
-                    Incorrect — review the reasoning below
+                    {t('incorrectAnswerBanner')}
                   </>
                 )}
               </p>
               <p className="mt-2 leading-relaxed">{question.explanation}</p>
               {question.examTip && (
                 <p className="mt-2 border-t border-current/15 pt-2 text-xs font-medium">
-                  Exam tip: {question.examTip}
+                  {t('examTipLabel')}: {question.examTip}
                 </p>
               )}
             </div>
@@ -369,12 +375,12 @@ export function ExamRunner({
               onClick={() => goToIndex(safeIndex - 1)}
               className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              Previous
+              <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
+              {t('previousQuestion')}
             </button>
 
             <span className="hidden text-xs text-slate-400 sm:inline">
-              Keys: A–D / T, R · F to flag · Arrows
+              {t('keyboardHints')}
             </span>
 
             {safeIndex < total - 1 ? (
@@ -383,8 +389,8 @@ export function ExamRunner({
                 onClick={() => goToIndex(safeIndex + 1)}
                 className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:bg-blue-600 dark:hover:bg-blue-500"
               >
-                Next
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                {t('nextQuestion')}
+                <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
               </button>
             ) : (
               <button
@@ -392,7 +398,7 @@ export function ExamRunner({
                 onClick={() => setConfirmSubmit(true)}
                 className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
               >
-                Finish & Submit
+                {t('finishAndSubmit')}
               </button>
             )}
           </div>
@@ -400,14 +406,14 @@ export function ExamRunner({
 
         {/* Right Sticky Question Navigator Palette */}
         <aside
-          aria-label="Question navigator"
+          aria-label={t('questionPalette')}
           className="h-fit rounded-2xl border border-slate-200 bg-white p-5 lg:sticky lg:top-20 lg:col-span-4 dark:border-slate-800 dark:bg-slate-900"
         >
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              Question Palette
+              {t('questionPalette')}
             </h2>
-            <span className="font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
+            <span dir="ltr" className="font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
               {Math.round((answeredCount / total) * 100)}%
             </span>
           </div>
@@ -423,9 +429,9 @@ export function ExamRunner({
           <div className="mt-4 grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
             {(
               [
-                { id: 'all', label: `All (${total})` },
-                { id: 'unanswered', label: `Left (${total - answeredCount})` },
-                { id: 'flagged', label: `Flag (${session.flaggedIds.length})` },
+                { id: 'all', label: formatTranslation(t('allCount'), { count: total }) },
+                { id: 'unanswered', label: formatTranslation(t('leftCount'), { count: total - answeredCount }) },
+                { id: 'flagged', label: formatTranslation(t('flagCount'), { count: session.flaggedIds.length }) },
               ] as const
             ).map((f) => (
               <button
@@ -443,7 +449,7 @@ export function ExamRunner({
             ))}
           </div>
 
-          <div className="mt-4 grid max-h-[430px] grid-cols-6 gap-1.5 overflow-y-auto pb-1 pr-1 sm:grid-cols-9 lg:grid-cols-6">
+          <div className="mt-4 grid max-h-[430px] grid-cols-6 gap-1.5 overflow-y-auto pb-1 pe-1 sm:grid-cols-9 lg:grid-cols-6">
             {filteredPalette.map(({ q, idx }) => {
               const ans = session.answers[q.id];
               const isCurr = idx === safeIndex;
@@ -481,7 +487,7 @@ export function ExamRunner({
                   {isFl && (
                     <span
                       aria-hidden="true"
-                      className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-amber-500"
+                      className="absolute end-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-amber-500"
                     />
                   )}
                 </button>
@@ -489,15 +495,15 @@ export function ExamRunner({
             })}
             {filteredPalette.length === 0 && (
               <p className="col-span-full py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                No questions match this filter.
+                {t('noQuestionsMatchFilter')}
               </p>
             )}
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-100 pt-3 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
-            <span>Blue: Answered</span>
-            <span>Amber dot: Flagged</span>
-            {session.mode === 'practice' && <span>Green/Red: Graded</span>}
+            <span>{t('legendAnswered')}</span>
+            <span>{t('legendFlagged')}</span>
+            {session.mode === 'practice' && <span>{t('legendGraded')}</span>}
           </div>
         </aside>
       </div>
@@ -515,13 +521,16 @@ export function ExamRunner({
               id="submit-dialog-title"
               className="text-lg font-bold text-slate-900 dark:text-slate-100"
             >
-              Submit {session.examTitle}?
+              {formatTranslation(t('submitExamTitle'), { title: session.examTitle })}
             </h2>
             <p className="mt-2 text-sm text-slate-600 tabular-nums dark:text-slate-400">
-              You have answered {answeredCount} of {total} questions
-              {total - answeredCount > 0 ? ` (${total - answeredCount} left unanswered)` : ''}.
+              {formatTranslation(t('submitExamSummary'), { answered: answeredCount, total })}
+              {total - answeredCount > 0
+                ? formatTranslation(t('submitUnansweredSuffix'), { count: total - answeredCount })
+                : ''}
+              .
               {session.flaggedIds.length > 0
-                ? ` ${session.flaggedIds.length} flagged for review.`
+                ? formatTranslation(t('submitFlaggedSuffix'), { count: session.flaggedIds.length })
                 : ''}
             </p>
             <div className="mt-6 flex items-center justify-end gap-3">
@@ -530,7 +539,7 @@ export function ExamRunner({
                 onClick={() => setConfirmSubmit(false)}
                 className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
               >
-                Keep Reviewing
+                {t('keepReviewing')}
               </button>
               <button
                 type="button"
@@ -540,7 +549,7 @@ export function ExamRunner({
                 }}
                 className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
               >
-                Confirm Submit
+                {t('confirmSubmit')}
               </button>
             </div>
           </div>

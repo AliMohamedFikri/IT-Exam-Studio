@@ -110,7 +110,11 @@ test('sanitizeCollegeConfig & sanitizeSubjectGradeConfig strip undefined scores 
         { id: 'cw-midterm', label: 'Midterm Exam', maxScore: 15, earnedScore: 14 },
         { id: 'cw-oral', label: 'Oral Exam', maxScore: 10, earnedScore: undefined },
       ],
-      bonusItems: [{ id: 'bonus/1', label: '2 Assignments bonus', score: 2 }],
+      bonusItems: [
+        { id: 'bonus/1', label: '2 Assignments bonus', score: 2 },
+        { id: 'bonus/2', label: 'Midterm bonus', score: 3, targetItemId: 'cw-midterm' },
+        { id: 'bonus/3', label: 'Stale target bonus', score: 1, targetItemId: 'cw/deleted' },
+      ],
     },
     college,
     '2026-12-28T00:00:00.000Z',
@@ -122,7 +126,11 @@ test('sanitizeCollegeConfig & sanitizeSubjectGradeConfig strip undefined scores 
   assert.equal('earnedScore' in gradeCfg.courseworkItems[1], false);
   assert.deepEqual(gradeCfg.bonusItems, [
     { id: 'bonus-1', label: '2 Assignments bonus', score: 2 },
+    { id: 'bonus-2', label: 'Midterm bonus', score: 3, targetItemId: 'cw-midterm' },
+    { id: 'bonus-3', label: 'Stale target bonus', score: 1 },
   ]);
+  assert.equal('targetItemId' in (gradeCfg.bonusItems?.[0] ?? {}), false);
+  assert.equal('targetItemId' in (gradeCfg.bonusItems?.[2] ?? {}), false);
 });
 
 test('buildCloudAttemptPayload sanitizes enums, integer bounds, list sizes, and timestamps', () => {

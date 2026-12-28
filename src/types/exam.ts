@@ -165,6 +165,8 @@ export interface SubjectBonusItem {
   id: string;
   label: string;
   score: number;
+  /** References a coursework item ID; omitted/undefined applies to Full Coursework. */
+  targetItemId?: string;
 }
 
 export interface SubjectGradeConfig {

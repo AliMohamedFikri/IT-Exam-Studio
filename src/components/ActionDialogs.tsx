@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import { useLanguage } from '../i18n/LanguageContext';
 
 interface ConfirmModalProps {
   title: string;
@@ -15,11 +16,12 @@ export function ConfirmModal({
   title,
   description,
   details,
-  confirmLabel = 'Confirm',
+  confirmLabel,
   destructive = false,
   onCancel,
   onConfirm,
 }: ConfirmModalProps) {
+  const { t } = useLanguage();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onCancel();
@@ -61,7 +63,7 @@ export function ConfirmModal({
             onClick={onCancel}
             className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
-            Cancel
+            {t('cancel')}
           </button>
           <button
             type="button"
@@ -72,7 +74,7 @@ export function ConfirmModal({
                 : 'bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500'
             }`}
           >
-            {confirmLabel}
+            {confirmLabel ?? t('confirm')}
           </button>
         </div>
       </div>
@@ -95,10 +97,11 @@ export function TextInputModal({
   label,
   initialValue = '',
   placeholder,
-  submitLabel = 'Save',
+  submitLabel,
   onCancel,
   onSubmit,
 }: TextInputModalProps) {
+  const { t } = useLanguage();
   const [value, setValue] = useState(initialValue);
   const [error, setError] = useState('');
 
@@ -106,7 +109,7 @@ export function TextInputModal({
     e.preventDefault();
     const trimmed = value.trim();
     if (!trimmed) {
-      setError('Please enter a name.');
+      setError(t('pleaseEnterName'));
       return;
     }
     onSubmit(trimmed);
@@ -136,7 +139,7 @@ export function TextInputModal({
           <button
             type="button"
             onClick={onCancel}
-            aria-label="Close dialog"
+            aria-label={t('closeDialog')}
             className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="h-5 w-5" aria-hidden="true" />
@@ -165,13 +168,13 @@ export function TextInputModal({
             onClick={onCancel}
             className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
-            Cancel
+            {t('cancel')}
           </button>
           <button
             type="submit"
             className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
           >
-            {submitLabel}
+            {submitLabel ?? t('save')}
           </button>
         </div>
       </form>
@@ -211,10 +214,11 @@ export function MoveItemModal({
   secondaryOptions,
   secondaryValue,
   onSecondaryChange,
-  confirmLabel = 'Move',
+  confirmLabel,
   onCancel,
   onConfirm,
 }: MoveItemModalProps) {
+  const { t } = useLanguage();
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
@@ -233,7 +237,7 @@ export function MoveItemModal({
           <button
             type="button"
             onClick={onCancel}
-            aria-label="Close dialog"
+            aria-label={t('closeDialog')}
             className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="h-5 w-5" aria-hidden="true" />
@@ -284,14 +288,14 @@ export function MoveItemModal({
             onClick={onCancel}
             className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
-            Cancel
+            {t('cancel')}
           </button>
           <button
             type="button"
             onClick={onConfirm}
             className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
           >
-            {confirmLabel}
+            {confirmLabel ?? t('move')}
           </button>
         </div>
       </div>
@@ -330,6 +334,7 @@ export function SubjectModal({
   onCancel,
   onSave,
 }: SubjectModalProps) {
+  const { t } = useLanguage();
   const [semesterId, setSemesterId] = useState(initialSemesterId);
   const [name, setName] = useState(initialName);
   const [code, setCode] = useState(initialCode);
@@ -340,11 +345,11 @@ export function SubjectModal({
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      setError('Subject name is required.');
+      setError(t('subjectNameRequired'));
       return;
     }
     if (!semesterId) {
-      setError('Please select a target semester.');
+      setError(t('selectTargetSemesterError'));
       return;
     }
     const safeCredits = Number.isFinite(creditHours)
@@ -379,19 +384,18 @@ export function SubjectModal({
               id="subject-modal-title"
               className="text-lg font-bold text-slate-900 dark:text-slate-100"
             >
-              {mode === 'create' ? 'Add New Subject' : 'Edit Subject'}
+              {mode === 'create' ? t('createSubjectTitle') : t('editSubjectTitle')}
             </h2>
             {mode === 'create' && (
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                {collegeSummaryText ??
-                  'Inherits your College Settings grading breakdown automatically.'}
+                {collegeSummaryText ?? t('inheritsCollegeHint')}
               </p>
             )}
           </div>
           <button
             type="button"
             onClick={onCancel}
-            aria-label="Close dialog"
+            aria-label={t('closeDialog')}
             className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="h-5 w-5" aria-hidden="true" />
@@ -401,7 +405,7 @@ export function SubjectModal({
         <div className="mt-5 space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <label className="block text-sm font-medium text-slate-700 sm:col-span-2 dark:text-slate-300">
-              Subject Name
+              {t('subjectNameLabel')}
               <input
                 type="text"
                 autoFocus
@@ -410,13 +414,13 @@ export function SubjectModal({
                   setName(e.target.value);
                   if (error) setError('');
                 }}
-                placeholder="e.g., Digital Image Processing"
+                placeholder={t('subjectNamePlaceholder')}
                 className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
             </label>
 
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-              Credit Hours
+              {t('creditHours')}
               <input
                 type="number"
                 min={0.5}
@@ -431,18 +435,19 @@ export function SubjectModal({
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-              Course Code
+              {t('subjectCodeLabel')}
               <input
                 type="text"
+                dir="ltr"
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
-                placeholder="e.g., CS 401"
+                placeholder={t('courseCodePlaceholder')}
                 className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
             </label>
 
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-              Grade / Semester
+              {t('targetGradeSemesterLabel')}
               <select
                 value={semesterId}
                 onChange={(e) => setSemesterId(e.target.value)}
@@ -458,12 +463,12 @@ export function SubjectModal({
           </div>
 
           <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-            Description (optional)
+            {t('subjectDescLabel')}
             <textarea
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Short syllabus overview or exam notes..."
+              placeholder={t('subjectDescPlaceholder')}
               className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
           </label>
@@ -477,13 +482,13 @@ export function SubjectModal({
             onClick={onCancel}
             className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
-            Cancel
+            {t('cancel')}
           </button>
           <button
             type="submit"
             className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
           >
-            {mode === 'create' ? 'Create Subject' : 'Save Changes'}
+            {mode === 'create' ? t('createSubject') : t('saveChanges')}
           </button>
         </div>
       </form>

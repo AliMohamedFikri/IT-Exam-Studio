@@ -349,3 +349,127 @@ test('partial coursework-only subject (CW 37/40, Final empty) exposes displayMax
   assert.equal(stats.status, 'in-progress');
 });
 
+test('targeted bonus stops strictly at target item max with no overflow to other coursework', () => {
+  const college = createDefaultCollegeConfig();
+  const subject = makeSubject({
+    gradeConfig: {
+      finalExamLabel: 'Final Exam',
+      finalMax: 60,
+      courseworkItems: [
+        { id: 'cw-midterm', label: 'Midterm Exam', maxScore: 15, earnedScore: 13 },
+        { id: 'cw-oral', label: 'Oral Exam', maxScore: 10, earnedScore: 8 },
+        { id: 'cw-practical', label: 'Practical Exam', maxScore: 15, earnedScore: 10 },
+      ],
+      bonusItems: [
+        { id: 'bonus-mid', label: 'Midterm bonus', score: 4, targetItemId: 'cw-midterm' },
+      ],
+    },
+  });
+
+  const stats = computeSubjectGradeStats(subject, college);
+  // Midterm: 13 + 4 = 17 -> capped at 15 (+2 applied, 2 dropped — NO overflow to Oral or Practical)
+  assert.equal(stats.itemBonusStats['cw-midterm'].bonusRaw, 4);
+  assert.equal(stats.itemBonusStats['cw-midterm'].bonusApplied, 2);
+  assert.equal(stats.itemBonusStats['cw-midterm'].rawTotal, 17);
+  assert.equal(stats.itemBonusStats['cw-midterm'].effectiveEarned, 15);
+  assert.equal(stats.itemBonusStats['cw-midterm'].isCapped, true);
+  assert.equal(stats.targetedBonusRaw, 4);
+  assert.equal(stats.targetedBonusApplied, 2);
+  assert.equal(stats.courseworkBonusApplied, 2);
+  // CW total = 15 + 8 + 10 = 33 / 40 (NOT 35 / 40)
+  assert.equal(stats.courseworkEarned, 33);
+  assert.equal(stats.courseworkMax, 40);
+  assert.equal(stats.totalMax, 100);
+  assert.equal(stats.isAnyBonusCapped, true);
+  assert.equal(stats.effectivePercent, 82.5);
+});
+
+test('combined targeted bonus and Full Coursework bonus apply item-first then cap total at courseworkMax', () => {
+  const college = createDefaultCollegeConfig();
+  const subject = makeSubject({
+    gradeConfig: {
+      finalExamLabel: 'Final Exam',
+      finalMax: 60,
+      finalEarned: 50,
+      courseworkItems: [
+        { id: 'cw-midterm', label: 'Midterm Exam', maxScore: 15, earnedScore: 14 },
+        { id: 'cw-oral', label: 'Oral Exam', maxScore: 10, earnedScore: 9 },
+        { id: 'cw-practical', label: 'Practical Exam', maxScore: 15, earnedScore: 15 },
+      ],
+      bonusItems: [
+        { id: 'b-mid', label: 'Midterm extra', score: 3, targetItemId: 'cw-midterm' },
+        { id: 'b-full', label: 'General participation', score: 5 },
+      ],
+    },
+  });
+
+  const stats = computeSubjectGradeStats(subject, college);
+  // Midterm capped 14 + 3 -> 15 (+1 applied); subtotal = 15 + 9 + 15 = 39
+  assert.equal(stats.itemBonusStats['cw-midterm'].bonusApplied, 1);
+  assert.equal(stats.itemBonusStats['cw-midterm'].isCapped, true);
+  assert.equal(stats.targetedBonusApplied, 1);
+  // Full CW bonus 5 pushes 39 -> 44, capped at 40 (+1 applied)
+  assert.equal(stats.fullCourseworkBonusRaw, 5);
+  assert.equal(stats.fullCourseworkBonusApplied, 1);
+  assert.equal(stats.courseworkBonusApplied, 2);
+  assert.equal(stats.courseworkEarned, 40);
+  assert.equal(stats.courseworkMax, 40);
+  assert.equal(stats.isCourseworkCapped, true);
+  assert.equal(stats.totalEarned, 90);
+  assert.equal(stats.totalMax, 100);
+});
+
+test('targeted bonus on an ungraded item counts baseEarned 0 and adds item max to gradedMax', () => {
+  const college = createDefaultCollegeConfig();
+  const subject = makeSubject({
+    gradeConfig: {
+      finalExamLabel: 'Final Exam',
+      finalMax: 60,
+      courseworkItems: [
+        { id: 'cw-midterm', label: 'Midterm Exam', maxScore: 15 },
+        { id: 'cw-oral', label: 'Oral Exam', maxScore: 10 },
+        { id: 'cw-practical', label: 'Practical Exam', maxScore: 15 },
+      ],
+      bonusItems: [
+        { id: 'b-mid', label: 'Early quiz bonus', score: 3, targetItemId: 'cw-midterm' },
+      ],
+    },
+  });
+
+  const stats = computeSubjectGradeStats(subject, college);
+  assert.equal(stats.itemBonusStats['cw-midterm'].effectiveEarned, 3);
+  assert.equal(stats.itemBonusStats['cw-midterm'].bonusApplied, 3);
+  assert.equal(stats.courseworkGradedMax, 15);
+  assert.equal(stats.gradedMax, 15);
+  assert.equal(stats.displayMax, 15);
+  assert.equal(stats.courseworkEarned, 3);
+  assert.equal(stats.effectivePercent, 20);
+  assert.equal(stats.hasAnyScore, true);
+  assert.equal(stats.isComplete, false);
+});
+
+test('deleted or invalid targetItemId cleanly falls back to Full Coursework during normalization', () => {
+  const college = createDefaultCollegeConfig();
+  const subject = makeSubject({
+    gradeConfig: {
+      finalExamLabel: 'Final Exam',
+      finalMax: 60,
+      finalEarned: 55,
+      courseworkItems: [
+        { id: 'cw-midterm', label: 'Midterm Exam', maxScore: 15, earnedScore: 12 },
+        { id: 'cw-oral', label: 'Oral Exam', maxScore: 10, earnedScore: 8 },
+        { id: 'cw-practical', label: 'Practical Exam', maxScore: 15, earnedScore: 15 },
+      ],
+      bonusItems: [
+        { id: 'b-orphan', label: 'Old bonus', score: 2, targetItemId: 'cw-deleted-id' },
+      ],
+    },
+  });
+
+  const stats = computeSubjectGradeStats(subject, college);
+  assert.equal(stats.targetedBonusRaw, 0);
+  assert.equal(stats.fullCourseworkBonusRaw, 2);
+  assert.equal(stats.fullCourseworkBonusApplied, 2);
+  assert.equal(stats.courseworkEarned, 37);
+  assert.equal(stats.totalEarned, 92);
+});

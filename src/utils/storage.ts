@@ -11,6 +11,7 @@ const SESSION_KEY = 'it-exam-studio:active-session:v2';
 const LEGACY_SESSION_KEY = 'dip-exam-studio:active-session:v1';
 const HISTORY_KEY = 'dip-exam-studio:history:v1';
 const THEME_KEY = 'dip-exam-studio:theme:v1';
+const LANG_KEY = 'it-exam-studio:lang:v1';
 const SYNC_META_KEY = 'it-exam-studio:sync-meta:v1';
 const SIDEBAR_COLLAPSED_KEY = 'it-exam-studio:sidebar-collapsed:v1';
 
@@ -155,6 +156,26 @@ export function saveThemePreference(theme: 'light' | 'dark'): void {
   if (!canUseStorage()) return;
   try {
     window.localStorage.setItem(THEME_KEY, theme);
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadLanguagePreference(): 'en' | 'ar' {
+  if (!canUseStorage()) return 'en';
+  try {
+    const saved = window.localStorage.getItem(LANG_KEY);
+    if (saved === 'ar' || saved === 'en') return saved;
+  } catch {
+    // Ignore
+  }
+  return 'en';
+}
+
+export function saveLanguagePreference(lang: 'en' | 'ar'): void {
+  if (!canUseStorage()) return;
+  try {
+    window.localStorage.setItem(LANG_KEY, lang);
   } catch {
     // Ignore
   }

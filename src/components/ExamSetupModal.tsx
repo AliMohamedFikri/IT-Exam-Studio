@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { X } from 'lucide-react';
 import { ExamDefinition, ExamMode, MindFilter, Question } from '../types/exam';
 import { countQuestionStats, resolveQuestions } from '../utils/examEngine';
+import { formatTranslation, useLanguage } from '../i18n/LanguageContext';
 
 interface ExamSetupModalProps {
   exam: ExamDefinition;
@@ -11,6 +12,7 @@ interface ExamSetupModalProps {
 }
 
 export function ExamSetupModal({ exam, questionMap, onClose, onStart }: ExamSetupModalProps) {
+  const { t } = useLanguage();
   const [mode, setMode] = useState<ExamMode>(exam.kind === 'final' ? 'exam' : 'practice');
   const [mindFilter, setMindFilter] = useState<MindFilter>('all');
   const [shuffle, setShuffle] = useState<boolean>(false);
@@ -39,10 +41,10 @@ export function ExamSetupModal({ exam, questionMap, onClose, onStart }: ExamSetu
           <div>
             <p className="text-xs font-medium text-blue-700 dark:text-blue-400">
               {exam.kind === 'final'
-                ? 'Final Module Exam'
+                ? t('finalModuleExam')
                 : exam.kind === 'chapter'
-                ? 'Chapter Exam'
-                : 'Custom Exam'}
+                ? t('chapterExamLabel')
+                : t('customExamLabel')}
             </p>
             <h2
               id="exam-setup-title"
@@ -54,7 +56,7 @@ export function ExamSetupModal({ exam, questionMap, onClose, onStart }: ExamSetu
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close exam setup"
+            aria-label={t('closeExamSetup')}
             className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-slate-100"
           >
             <X className="h-5 w-5" aria-hidden="true" />
@@ -65,39 +67,39 @@ export function ExamSetupModal({ exam, questionMap, onClose, onStart }: ExamSetu
           {/* Exam Mode */}
           <fieldset>
             <legend className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Session Mode
+              {t('sessionMode')}
             </legend>
             <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={() => setMode('practice')}
-                className={`rounded-xl border p-3.5 text-left transition-colors ${
+                className={`rounded-xl border p-3.5 text-start transition-colors ${
                   mode === 'practice'
                     ? 'border-blue-700 bg-blue-50/80 dark:border-blue-500 dark:bg-blue-950/40'
                     : 'border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/60'
                 }`}
               >
                 <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Practice Mode
+                  {t('practiceMode')}
                 </p>
                 <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                  Instant feedback and detailed explanation after each answer. Untimed.
+                  {t('practiceModeLong')}
                 </p>
               </button>
               <button
                 type="button"
                 onClick={() => setMode('exam')}
-                className={`rounded-xl border p-3.5 text-left transition-colors ${
+                className={`rounded-xl border p-3.5 text-start transition-colors ${
                   mode === 'exam'
                     ? 'border-blue-700 bg-blue-50/80 dark:border-blue-500 dark:bg-blue-950/40'
                     : 'border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/60'
                 }`}
               >
                 <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Timed Exam Mode
+                  {t('timedExamMode')}
                 </p>
                 <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                  Simulates real exam conditions ({exam.recommendedMinutes} min). Results shown on submit.
+                  {formatTranslation(t('timedExamModeLong'), { min: exam.recommendedMinutes })}
                 </p>
               </button>
             </div>
@@ -107,14 +109,14 @@ export function ExamSetupModal({ exam, questionMap, onClose, onStart }: ExamSetu
           {hasMixedMindStyles && (
             <fieldset>
               <legend className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Question Mind Style
+                {t('questionMindStyle')}
               </legend>
               <div className="mt-2 grid grid-cols-3 gap-2 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
                 {(
                   [
-                    { id: 'all', label: 'Balanced 50/50' },
-                    { id: 'doctor', label: 'Doctor-Mind' },
-                    { id: 'non-doctor', label: 'Non-Doctor' },
+                    { id: 'all', label: t('balanced5050') },
+                    { id: 'doctor', label: t('filterDoctor') },
+                    { id: 'non-doctor', label: t('filterNonDoctor') },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -135,15 +137,13 @@ export function ExamSetupModal({ exam, questionMap, onClose, onStart }: ExamSetu
           )}
 
           {/* Shuffle Toggle */}
-          <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 px-4 py-3 dark:border-slate-700">
+          <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-slate-200 px-4 py-3 dark:border-slate-700">
             <div>
               <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                Shuffle question order
+                {t('shuffleQuestions')}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {stats.tf > 0
-                  ? 'Mixes MCQ, T/F, and cognitive categories evenly throughout.'
-                  : 'Mixes question order and cognitive categories evenly throughout.'}
+                {stats.tf > 0 ? t('shuffleMixedDesc') : t('shuffleBasicDesc')}
               </p>
             </div>
             <input
@@ -156,19 +156,19 @@ export function ExamSetupModal({ exam, questionMap, onClose, onStart }: ExamSetu
 
           {/* Clean unboxed summary line */}
           <div className="border-t border-slate-200 pt-4 text-xs text-slate-600 tabular-nums dark:border-slate-800 dark:text-slate-400">
-            <span>{stats.total} questions</span>
+            <span>{stats.total} {stats.total === 1 ? t('questionSingular') : t('questionPlural')}</span>
             <span className="mx-2" aria-hidden="true">·</span>
-            <span>{stats.mcq} MCQ ({stats.mcqPercent}%)</span>
+            <span dir="ltr">{stats.mcq} MCQ ({stats.mcqPercent}%)</span>
             {stats.tf > 0 && (
               <>
                 <span className="mx-2" aria-hidden="true">·</span>
-                <span>{stats.tf} T/F ({stats.tfPercent}%)</span>
+                <span dir="ltr">{stats.tf} T/F ({stats.tfPercent}%)</span>
               </>
             )}
             {stats.doctor > 0 && stats.nonDoctor > 0 && (
               <>
                 <span className="mx-2" aria-hidden="true">·</span>
-                <span>{stats.doctor} Doctor / {stats.nonDoctor} Non-Doctor</span>
+                <span>{stats.doctor} {t('filterDoctor')} / {stats.nonDoctor} {t('filterNonDoctor')}</span>
               </>
             )}
           </div>
@@ -180,14 +180,14 @@ export function ExamSetupModal({ exam, questionMap, onClose, onStart }: ExamSetu
             onClick={onClose}
             className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
           >
-            Cancel
+            {t('cancel')}
           </button>
           <button
             type="button"
             onClick={() => onStart({ mode, mindFilter: effectiveMindFilter, shuffle })}
             className="rounded-lg bg-blue-700 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:bg-blue-600 dark:hover:bg-blue-500"
           >
-            Start Session
+            {t('startSession')}
           </button>
         </div>
       </div>

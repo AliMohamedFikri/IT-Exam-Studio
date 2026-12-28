@@ -23,6 +23,7 @@ import {
   getSubjectsBySemester,
   resolveActiveSemester,
 } from '../utils/workspaceStore';
+import { useLanguage } from '../i18n/LanguageContext';
 
 interface GradeStatusSectionProps {
   workspace: WorkspaceState;
@@ -43,6 +44,7 @@ export function GradeStatusSection({
   onAddSubject,
   onOpenSubject,
 }: GradeStatusSectionProps) {
+  const { t } = useLanguage();
   const grades: Grade[] = getSortedGrades(workspace);
   const gradeMap = new Map(grades.map((g) => [g.id, g]));
   const semesters: Semester[] = getSortedSemesters(workspace);
@@ -66,7 +68,7 @@ export function GradeStatusSection({
       return (
         <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-emerald-700 dark:text-emerald-400">
           <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          Passed
+          {t('statusPassed')}
         </span>
       );
     }
@@ -74,7 +76,7 @@ export function GradeStatusSection({
       return (
         <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-red-700 dark:text-red-400">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          At Risk
+          {t('statusAtRisk')}
         </span>
       );
     }
@@ -82,14 +84,14 @@ export function GradeStatusSection({
       return (
         <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-blue-700 dark:text-blue-400">
           <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          In Progress
+          {t('statusInProgress')}
         </span>
       );
     }
     return (
       <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-slate-500 dark:text-slate-400">
         <Minus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        Ungraded
+        {t('statusUngraded')}
       </span>
     );
   };
@@ -113,23 +115,27 @@ export function GradeStatusSection({
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div className="space-y-1">
           <p className="text-xs font-medium text-blue-700 tabular-nums dark:text-blue-400">
-            College Default: {defaultSummaryTotal} pts · {workspace.collegeConfig.finalExamLabel}{' '}
-            {workspace.collegeConfig.finalExamMax} + Coursework {defaultSummaryCW}
+            {t('collegeDefaultSummary', {
+              total: defaultSummaryTotal,
+              finalLabel: workspace.collegeConfig.finalExamLabel,
+              finalMax: workspace.collegeConfig.finalExamMax,
+              cwMax: defaultSummaryCW,
+            })}
           </p>
           <h1
             id="grade-status-heading"
             className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-100"
           >
-            Grade Status
+            {t('gradeStatusTitle')}
           </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {semesters.length > 0 && (
             <label className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
-              <span className="sr-only">Active Semester</span>
+              <span className="sr-only">{t('activeSemesterAria')}</span>
               <select
-                aria-label="Active Semester"
+                aria-label={t('activeSemesterAria')}
                 value={activeSemester?.id ?? ''}
                 onChange={(e) => onSelectActiveSemester(e.target.value)}
                 className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
@@ -152,7 +158,7 @@ export function GradeStatusSection({
             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
           >
             <Settings2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            College Settings
+            {t('collegeSettings')}
           </button>
 
           {activeSemester ? (
@@ -162,7 +168,7 @@ export function GradeStatusSection({
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
             >
               <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              New Subject
+              {t('newSubject')}
             </button>
           ) : grades.length > 0 ? (
             <button
@@ -171,7 +177,7 @@ export function GradeStatusSection({
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
             >
               <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              New Semester
+              {t('newSemester')}
             </button>
           ) : (
             <button
@@ -180,7 +186,7 @@ export function GradeStatusSection({
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
             >
               <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              New Grade
+              {t('newGrade')}
             </button>
           )}
         </div>
@@ -190,58 +196,73 @@ export function GradeStatusSection({
       <div className="grid grid-cols-2 gap-6 border-y border-slate-200 py-5 lg:grid-cols-4 dark:border-slate-800">
         <div>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Semester GPA (4.0)
+            {t('semesterGpa')}
           </p>
           <p className="font-display mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums dark:text-slate-100">
-            {semesterAggregate.gpa !== null ? semesterAggregate.gpa.toFixed(2) : '—'}
+            <span dir="ltr">
+              {semesterAggregate.gpa !== null ? semesterAggregate.gpa.toFixed(2) : '—'}
+            </span>
           </p>
           <p className="mt-0.5 truncate text-xs text-slate-500 tabular-nums dark:text-slate-400">
             {activeSemester
               ? `${activeGrade ? `${activeGrade.name} · ` : ''}${activeSemester.name}`
-              : 'No active semester'}
+              : t('noActiveSemester')}
           </p>
         </div>
 
         <div>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Cumulative GPA (4.0)
+            {t('cumulativeGpa')}
           </p>
           <p className="font-display mt-1 font-mono text-2xl font-bold text-blue-700 tabular-nums dark:text-blue-400">
-            {cumulativeAggregate.gpa !== null ? cumulativeAggregate.gpa.toFixed(2) : '—'}
+            <span dir="ltr">
+              {cumulativeAggregate.gpa !== null ? cumulativeAggregate.gpa.toFixed(2) : '—'}
+            </span>
           </p>
           <p className="mt-0.5 text-xs text-slate-500 tabular-nums dark:text-slate-400">
             {cumulativeAggregate.gradedCredits > 0
-              ? `${cumulativeAggregate.gradedCredits} graded credits`
-              : `${workspace.subjects.length} total ${workspace.subjects.length === 1 ? 'subject' : 'subjects'}`}
+              ? t('gradedCredits', { count: cumulativeAggregate.gradedCredits })
+              : t('totalSubjectsCount', {
+                  count: workspace.subjects.length,
+                  word: workspace.subjects.length === 1 ? t('subjectSingular') : t('subjectPlural'),
+                })}
           </p>
         </div>
 
         <div>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Semester Average
+            {t('semesterAverage')}
           </p>
           <p className="font-display mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums dark:text-slate-100">
-            {semesterAggregate.averagePercent !== null ? `${semesterAggregate.averagePercent}%` : '—'}
+            <span dir="ltr">
+              {semesterAggregate.averagePercent !== null ? `${semesterAggregate.averagePercent}%` : '—'}
+            </span>
           </p>
           <p className="mt-0.5 text-xs text-slate-500 tabular-nums dark:text-slate-400">
-            {semesterAggregate.gradedCount}/{semesterAggregate.subjectCount} graded · Pass ≥{' '}
-            {workspace.collegeConfig.passingPercent}%
+            {t('gradedOfTotal', {
+              graded: semesterAggregate.gradedCount,
+              total: semesterAggregate.subjectCount,
+              pass: workspace.collegeConfig.passingPercent,
+            })}
           </p>
         </div>
 
         <div>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Credits & Status
+            {t('creditsAndStatus')}
           </p>
           <p className="font-display mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums dark:text-slate-100">
-            {semesterAggregate.totalCredits} Cr
+            {semesterAggregate.totalCredits} {t('cr')}
           </p>
           <p className="mt-0.5 text-xs text-slate-500 tabular-nums dark:text-slate-400">
             {semesterAggregate.subjectCount === 0
-              ? 'Add subjects to track'
-              : `${semesterAggregate.passedCount} passed · ${semesterAggregate.inProgressCount} active${
+              ? t('addSubjectsToTrack')
+              : `${t('statusSummaryCounts', {
+                  passed: semesterAggregate.passedCount,
+                  active: semesterAggregate.inProgressCount,
+                })}${
                   semesterAggregate.atRiskCount > 0
-                    ? ` · ${semesterAggregate.atRiskCount} at risk`
+                    ? t('atRiskSuffix', { count: semesterAggregate.atRiskCount })
                     : ''
                 }`}
           </p>
@@ -252,11 +273,14 @@ export function GradeStatusSection({
       {!activeSemester ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
           <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            Your workspace is empty
+            {t('workspaceEmptyTitle')}
           </p>
           <p className="mx-auto mt-1.5 max-w-lg text-sm text-slate-600 dark:text-slate-400">
-            Configure your College Settings ({workspace.collegeConfig.finalExamMax} Final +{' '}
-            {defaultSummaryCW} Coursework = {defaultSummaryTotal} pts) and add your first Grade and Semester to begin tracking grades and GPA.
+            {t('workspaceEmptyDesc', {
+              finalMax: workspace.collegeConfig.finalExamMax,
+              cwMax: defaultSummaryCW,
+              total: defaultSummaryTotal,
+            })}
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-2.5">
             {grades.length === 0 ? (
@@ -266,7 +290,7 @@ export function GradeStatusSection({
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Create First Grade
+                {t('createFirstGrade')}
               </button>
             ) : (
               <button
@@ -275,7 +299,7 @@ export function GradeStatusSection({
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Create First Semester
+                {t('createFirstSemester')}
               </button>
             )}
             <button
@@ -284,17 +308,21 @@ export function GradeStatusSection({
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             >
               <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Review College Settings
+              {t('reviewCollegeSettings')}
             </button>
           </div>
         </div>
       ) : activeSubjects.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
           <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            No subjects in {activeSemester.name} yet
+            {t('noSubjectsInSemesterTitle', { semester: activeSemester.name })}
           </p>
           <p className="mx-auto mt-1 max-w-md text-sm text-slate-600 dark:text-slate-400">
-            Every new subject automatically inherits your College Settings ({workspace.collegeConfig.finalExamLabel} {workspace.collegeConfig.finalExamMax} + Coursework {defaultSummaryCW}).
+            {t('noSubjectsInSemesterDesc', {
+              finalLabel: workspace.collegeConfig.finalExamLabel,
+              finalMax: workspace.collegeConfig.finalExamMax,
+              cwMax: defaultSummaryCW,
+            })}
           </p>
           <button
             type="button"
@@ -302,17 +330,17 @@ export function GradeStatusSection({
             className="mt-4 inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            Add First Subject
+            {t('addFirstSubject')}
           </button>
         </div>
       ) : (
         <div className="space-y-2">
-          <div className="flex items-center justify-between px-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <h2 className="text-xs font-semibold text-slate-500 tabular-nums dark:text-slate-400">
-              Subjects ({activeSubjects.length})
+              {t('subjectsHeading', { count: activeSubjects.length })}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Select a subject to enter scores, bonus points, or adjust weights
+              {t('subjectsHint')}
             </p>
           </div>
 
@@ -332,17 +360,19 @@ export function GradeStatusSection({
                     <button
                       type="button"
                       onClick={() => onOpenSubject(subject.id, 'grades')}
-                      className="block max-w-full truncate text-left text-sm font-semibold text-slate-900 transition-colors hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 sm:text-[15px] dark:text-slate-100 dark:hover:text-blue-400"
+                      className="block max-w-full truncate text-start text-sm font-semibold text-slate-900 transition-colors hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 sm:text-[15px] dark:text-slate-100 dark:hover:text-blue-400"
                     >
                       {subject.name}
                     </button>
                     <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500 tabular-nums dark:text-slate-400">
-                      {subject.code && <span className="font-mono">{subject.code}</span>}
+                      {subject.code && <span dir="ltr" className="font-mono">{subject.code}</span>}
                       {subject.code && <span aria-hidden="true">·</span>}
-                      <span className="font-mono">{stats.creditHours} Cr</span>
+                      <span className="font-mono">
+                        {stats.creditHours} {t('cr')}
+                      </span>
                       <span aria-hidden="true">·</span>
                       <span>
-                        {subExams.length} {subExams.length === 1 ? 'exam' : 'exams'}
+                        {subExams.length} {subExams.length === 1 ? t('examSingular') : t('examPlural')}
                       </span>
                     </p>
                   </div>
@@ -352,7 +382,7 @@ export function GradeStatusSection({
                     <div
                       className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800"
                       role="progressbar"
-                      aria-label={`${subject.name} score progress`}
+                      aria-label={t('scoreProgressAria', { name: subject.name })}
                       aria-valuenow={Math.round(barPercent)}
                       aria-valuemin={0}
                       aria-valuemax={100}
@@ -365,12 +395,21 @@ export function GradeStatusSection({
                     <p className="truncate font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
                       {stats.hasAnyScore ? (
                         <>
-                          CW {stats.courseworkEarned}/{stats.courseworkMax}
-                          {stats.courseworkBonusApplied > 0 ? ` (+${stats.courseworkBonusApplied} bonus)` : ''}
-                          {' · '}Final {stats.finalEarned ?? '—'}/{stats.finalMax}
+                          {t('cwShort', {
+                            earned: stats.courseworkEarned,
+                            max: stats.courseworkMax,
+                          })}
+                          {stats.courseworkBonusApplied > 0
+                            ? t('cwBonusInline', { bonus: stats.courseworkBonusApplied })
+                            : ''}
+                          {' · '}
+                          {t('finalShort', {
+                            earned: stats.finalEarned ?? '—',
+                            max: stats.finalMax,
+                          })}
                         </>
                       ) : (
-                        'Awaiting scores'
+                        t('awaitingScores')
                       )}
                     </p>
                   </div>
@@ -378,37 +417,43 @@ export function GradeStatusSection({
                   {/* Column 3: Total / GPA, Status, and Actions */}
                   <div className="flex flex-wrap items-center justify-between gap-4 lg:justify-end">
                     <div className="flex items-center gap-4 tabular-nums">
-                      <div className="min-w-[92px] text-left lg:text-right">
+                      <div className="min-w-[92px] text-start lg:text-end">
                         <p className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
-                          {stats.hasAnyScore ? `${stats.totalEarned} / ${stats.displayMax}` : `— / ${stats.totalMax}`}
+                          <span dir="ltr">
+                            {stats.hasAnyScore ? `${stats.totalEarned} / ${stats.displayMax}` : `— / ${stats.totalMax}`}
+                          </span>
                         </p>
                         <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                          {stats.hasAnyScore
-                            ? `${stats.effectivePercent}% · ${stats.letterGrade} (${stats.gpaPoints?.toFixed(2)})`
-                            : 'Not graded'}
+                          {stats.hasAnyScore ? (
+                            <span dir="ltr">
+                              {stats.effectivePercent}% · {stats.letterGrade} ({stats.gpaPoints?.toFixed(2)})
+                            </span>
+                          ) : (
+                            t('notGraded')
+                          )}
                         </p>
                       </div>
 
-                      <div className="w-[88px]">{renderStatusLabel(stats.status)}</div>
+                      <div className="w-[96px]">{renderStatusLabel(stats.status)}</div>
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2">
                       <button
                         type="button"
                         onClick={() => onOpenSubject(subject.id, 'grades')}
-                        aria-label={`Open ${subject.name} grades`}
+                        aria-label={t('openGradesAria', { name: subject.name })}
                         className="whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
                       >
-                        Grades
+                        {t('gradesBtn')}
                       </button>
                       <button
                         type="button"
                         onClick={() => onOpenSubject(subject.id, 'exams')}
-                        aria-label={`Open ${subject.name} exams`}
+                        aria-label={t('openExamsAria', { name: subject.name })}
                         className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/40"
                       >
-                        Exams
-                        <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        {t('examsBtn')}
+                        <ArrowRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" aria-hidden="true" />
                       </button>
                     </div>
                   </div>

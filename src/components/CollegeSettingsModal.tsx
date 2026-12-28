@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { CollegeGradingConfig } from '../types/exam';
 import { CollegeSettingsPanel } from './CollegeSettingsPanel';
+import { useLanguage } from '../i18n/LanguageContext';
 
 interface CollegeSettingsModalProps {
   collegeConfig: CollegeGradingConfig;
@@ -16,6 +17,7 @@ export function CollegeSettingsModal({
   onClose,
   onSave,
 }: CollegeSettingsModalProps) {
+  const { t } = useLanguage();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -40,12 +42,12 @@ export function CollegeSettingsModal({
             id="college-settings-modal-title"
             className="text-lg font-bold text-slate-900 dark:text-slate-100"
           >
-            College Settings
+            {t('collegeSettings')}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close College Settings"
+            aria-label={t('closeCollegeSettings')}
             className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="h-5 w-5" aria-hidden="true" />
