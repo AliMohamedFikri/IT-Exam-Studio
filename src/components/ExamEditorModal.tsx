@@ -162,7 +162,6 @@ export function ExamEditorModal({
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 tabular-nums dark:text-slate-400">
               {localQuestions.length} {localQuestions.length === 1 ? 'question' : 'questions'} · {mcqCount} MCQ / {tfCount} T/F
-              {initial?.isBuiltIn ? ' · Built-in DIP exam (edits stay reversible via Reset DIP Seed)' : ''}
             </p>
           </div>
           <button

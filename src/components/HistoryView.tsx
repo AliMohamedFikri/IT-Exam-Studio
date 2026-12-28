@@ -82,7 +82,7 @@ export function HistoryView({
             {history.length === 0 ? 'No completed exams yet' : 'No attempts match this subject filter'}
           </p>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-            Complete any chapter, custom, or final module exam to track your score across Doctor-Mind and Non-Doctor questions.
+            Complete any exam in one of your subjects to track scores and question breakdowns.
           </p>
           <button
             type="button"

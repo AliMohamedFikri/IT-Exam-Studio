@@ -1,27 +1,23 @@
-import { ALL_QUESTIONS, QUESTIONS_BY_ID } from '../data/chapters';
 import {
-  NW_ALL_QUESTIONS,
-  NW_CHAPTER_EXAMS,
-  NW_QUESTIONS_BY_ID,
-  NW_SUBJECT_ID,
-} from '../data/networkWireless';
-import { CHAPTER_EXAMS, FINAL_EXAMS } from './examEngine';
-import {
+  CollegeGradingConfig,
   ExamAttemptRecord,
   ExamDefinition,
-  GlobalPoolItem,
   Grade,
   Question,
   Semester,
   Subject,
+  SubjectGradeConfig,
   WorkspaceBackupEnvelope,
   WorkspaceState,
 } from '../types/exam';
-
-export const DIP_SUBJECT_ID = 'subject-dip';
-export { NW_SUBJECT_ID };
-export const GRADE_4_ID = 'grade-4';
-export const GRADE_4_SEM_1_ID = 'sem-4-1';
+import {
+  clampScore,
+  createDefaultCollegeConfig,
+  createSubjectGradeConfigFromCollege,
+  hasAnySubjectScore,
+  normalizeCollegeConfig,
+  normalizeSubjectGradeConfig,
+} from './gradingEngine';
 
 export function makeId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 8);
@@ -29,54 +25,15 @@ export function makeId(prefix: string): string {
 }
 
 export function createInitialWorkspace(nowIso: string = new Date().toISOString()): WorkspaceState {
-  const grades: Grade[] = [
-    { id: 'grade-1', name: '1st Grade', order: 0, updatedAt: nowIso },
-    { id: 'grade-2', name: '2nd Grade', order: 1, updatedAt: nowIso },
-    { id: 'grade-3', name: '3rd Grade', order: 2, updatedAt: nowIso },
-    { id: GRADE_4_ID, name: '4th Grade', order: 3, updatedAt: nowIso },
-  ];
-
-  const semesters: Semester[] = grades.flatMap((g, idx) => [
-    { id: `sem-${idx + 1}-1`, gradeId: g.id, name: 'Semester 1', order: 0, updatedAt: nowIso },
-    { id: `sem-${idx + 1}-2`, gradeId: g.id, name: 'Semester 2', order: 1, updatedAt: nowIso },
-  ]);
-
-  const dipSubject: Subject = {
-    id: DIP_SUBJECT_ID,
-    semesterId: GRADE_4_SEM_1_ID,
-    name: 'Digital Image Processing',
-    code: 'DIP 401',
-    description:
-      '7 chapter exams (Chapters 2, 3, 4, 5, 6, 8, 10) and 3 disjoint 90-question final module exams (420 unique questions).',
-    order: 0,
-    isBuiltInDip: true,
-    createdAt: nowIso,
-    updatedAt: nowIso,
-  };
-
-  const nwSubject: Subject = {
-    id: NW_SUBJECT_ID,
-    semesterId: GRADE_4_SEM_1_ID,
-    name: 'Network & Wireless',
-    code: 'IT306',
-    description:
-      '4 chapter exams (Chapters 2, 3, 4, 5) covering mobile networks, GSM, LTE/5G, and IEEE 802.11 WLAN (225 curated MCQs).',
-    order: 1,
-    createdAt: nowIso,
-    updatedAt: nowIso,
-  };
-
   return {
     schemaVersion: 2,
-    grades,
-    semesters,
-    subjects: [dipSubject, nwSubject],
+    activeSemesterId: undefined,
+    collegeConfig: createDefaultCollegeConfig(nowIso),
+    grades: [],
+    semesters: [],
+    subjects: [],
     customQuestions: [],
-    questionOverrides: {},
-    deletedBuiltInQuestionIds: [],
     customExams: [],
-    examOverrides: {},
-    deletedBuiltInExamIds: [],
   };
 }
 
@@ -94,6 +51,20 @@ export function getSemestersByGrade(ws: WorkspaceState, gradeId: string): Semest
   return ws.semesters.filter((s) => s.gradeId === gradeId).sort((a, b) => a.order - b.order);
 }
 
+export function getSortedSemesters(ws: WorkspaceState): Semester[] {
+  const grades = getSortedGrades(ws);
+  return grades.flatMap((g) => getSemestersByGrade(ws, g.id));
+}
+
+export function resolveActiveSemester(ws: WorkspaceState): Semester | undefined {
+  if (ws.activeSemesterId) {
+    const match = ws.semesters.find((s) => s.id === ws.activeSemesterId);
+    if (match) return match;
+  }
+  const ordered = getSortedSemesters(ws);
+  return ordered[0] ?? ws.semesters[0];
+}
+
 export function getSubjectsBySemester(ws: WorkspaceState, semesterId: string): Subject[] {
   return ws.subjects.filter((s) => s.semesterId === semesterId).sort((a, b) => a.order - b.order);
 }
@@ -109,54 +80,8 @@ export function getSubjectPath(
   return { grade, semester, subject };
 }
 
-const NW_BUILT_IN_EXAM_IDS = new Set(NW_CHAPTER_EXAMS.map((e) => e.id));
-
-export function isBuiltInSubjectId(id: string): boolean {
-  return id === DIP_SUBJECT_ID || id === NW_SUBJECT_ID;
-}
-
-export function isBuiltInQuestionId(id: string): boolean {
-  return Boolean(QUESTIONS_BY_ID[id] || NW_QUESTIONS_BY_ID[id]);
-}
-
-export function isBuiltInExamId(id: string): boolean {
-  return [...CHAPTER_EXAMS, ...FINAL_EXAMS, ...NW_CHAPTER_EXAMS].some((e) => e.id === id);
-}
-
-function defaultSubjectIdForBuiltInQuestion(id: string): string {
-  return NW_QUESTIONS_BY_ID[id] ? NW_SUBJECT_ID : DIP_SUBJECT_ID;
-}
-
-function defaultSubjectIdForBuiltInExam(id: string): string {
-  return NW_BUILT_IN_EXAM_IDS.has(id) ? NW_SUBJECT_ID : DIP_SUBJECT_ID;
-}
-
 export function getAllQuestionsMap(ws: WorkspaceState): Record<string, Question> {
-  const deleted = new Set(ws.deletedBuiltInQuestionIds);
   const map: Record<string, Question> = {};
-  const dipExists = ws.subjects.some((s) => s.id === DIP_SUBJECT_ID || s.isBuiltInDip);
-  const nwExists = ws.subjects.some((s) => s.id === NW_SUBJECT_ID);
-
-  if (dipExists) {
-    for (const q of ALL_QUESTIONS) {
-      if (deleted.has(q.id)) continue;
-      const override = ws.questionOverrides[q.id];
-      map[q.id] = override
-        ? { ...override, subjectId: override.subjectId ?? DIP_SUBJECT_ID }
-        : { ...q, subjectId: DIP_SUBJECT_ID };
-    }
-  }
-
-  if (nwExists) {
-    for (const q of NW_ALL_QUESTIONS) {
-      if (deleted.has(q.id)) continue;
-      const override = ws.questionOverrides[q.id];
-      map[q.id] = override
-        ? { ...override, subjectId: override.subjectId ?? NW_SUBJECT_ID }
-        : { ...q, subjectId: NW_SUBJECT_ID };
-    }
-  }
-
   for (const q of ws.customQuestions) {
     map[q.id] = q;
   }
@@ -164,78 +89,17 @@ export function getAllQuestionsMap(ws: WorkspaceState): Record<string, Question>
 }
 
 export function getSubjectQuestions(ws: WorkspaceState, subjectId: string): Question[] {
-  const deleted = new Set(ws.deletedBuiltInQuestionIds);
-  const subject = ws.subjects.find((s) => s.id === subjectId);
-  const result: Question[] = [];
-
-  if (subject?.isBuiltInDip || subjectId === DIP_SUBJECT_ID) {
-    for (const q of ALL_QUESTIONS) {
-      if (deleted.has(q.id)) continue;
-      const override = ws.questionOverrides[q.id];
-      result.push(
-        override
-          ? { ...override, subjectId: override.subjectId ?? subjectId }
-          : { ...q, subjectId },
-      );
-    }
-  } else if (subjectId === NW_SUBJECT_ID) {
-    for (const q of NW_ALL_QUESTIONS) {
-      if (deleted.has(q.id)) continue;
-      const override = ws.questionOverrides[q.id];
-      result.push(
-        override
-          ? { ...override, subjectId: override.subjectId ?? subjectId }
-          : { ...q, subjectId },
-      );
-    }
-  }
-
-  for (const q of ws.customQuestions) {
-    if (q.subjectId === subjectId) result.push(q);
-  }
-  return result;
+  return ws.customQuestions.filter((q) => q.subjectId === subjectId);
 }
 
 export function getSubjectExams(ws: WorkspaceState, subjectId: string): ExamDefinition[] {
-  const subject = ws.subjects.find((s) => s.id === subjectId);
-  const deletedExams = new Set(ws.deletedBuiltInExamIds);
   const qMap = getAllQuestionsMap(ws);
-  const builtIn: ExamDefinition[] = [];
-
-  if (subject?.isBuiltInDip || subjectId === DIP_SUBJECT_ID) {
-    for (const exam of [...CHAPTER_EXAMS, ...FINAL_EXAMS]) {
-      if (deletedExams.has(exam.id)) continue;
-      const override = ws.examOverrides?.[exam.id];
-      const merged = override ? { ...exam, ...override } : exam;
-      builtIn.push({
-        ...merged,
-        subjectId,
-        isBuiltIn: true,
-        questionIds: merged.questionIds.filter((id) => Boolean(qMap[id])),
-      });
-    }
-  } else if (subjectId === NW_SUBJECT_ID) {
-    for (const exam of NW_CHAPTER_EXAMS) {
-      if (deletedExams.has(exam.id)) continue;
-      const override = ws.examOverrides?.[exam.id];
-      const merged = override ? { ...exam, ...override } : exam;
-      builtIn.push({
-        ...merged,
-        subjectId,
-        isBuiltIn: true,
-        questionIds: merged.questionIds.filter((id) => Boolean(qMap[id])),
-      });
-    }
-  }
-
-  const custom = ws.customExams
+  return ws.customExams
     .filter((e) => e.subjectId === subjectId)
     .map((e) => ({
       ...e,
       questionIds: e.questionIds.filter((id) => Boolean(qMap[id])),
     }));
-
-  return [...builtIn, ...custom];
 }
 
 export function getAllExams(ws: WorkspaceState): ExamDefinition[] {
@@ -271,6 +135,80 @@ export function countGradeDeleteImpact(ws: WorkspaceState, gradeId: string) {
   const subjectIds = ws.subjects.filter((s) => semSet.has(s.semesterId)).map((s) => s.id);
   const examCount = subjectIds.reduce((acc, sid) => acc + getSubjectExams(ws, sid).length, 0);
   return { semesterCount: semIds.length, subjectCount: subjectIds.length, examCount };
+}
+
+// ---------- Active Semester & College Settings ----------
+
+export function setActiveSemester(ws: WorkspaceState, semesterId: string | undefined): WorkspaceState {
+  if (!semesterId) return { ...ws, activeSemesterId: undefined };
+  const exists = ws.semesters.some((s) => s.id === semesterId);
+  if (!exists) return ws;
+  return { ...ws, activeSemesterId: semesterId };
+}
+
+export function updateCollegeConfig(
+  ws: WorkspaceState,
+  nextConfig: CollegeGradingConfig,
+  options?: { applyToUngradedSubjects?: boolean },
+): WorkspaceState {
+  const now = new Date().toISOString();
+  const normalized = normalizeCollegeConfig({ ...nextConfig, updatedAt: now }, now);
+
+  let nextSubjects = ws.subjects;
+  if (options?.applyToUngradedSubjects) {
+    nextSubjects = ws.subjects.map((sub) => {
+      if (hasAnySubjectScore(sub.gradeConfig)) return sub;
+      return {
+        ...sub,
+        creditHours: normalized.defaultCreditHours,
+        gradeConfig: createSubjectGradeConfigFromCollege(normalized, now),
+        updatedAt: now,
+      };
+    });
+  }
+
+  return {
+    ...ws,
+    collegeConfig: normalized,
+    subjects: nextSubjects,
+  };
+}
+
+export function updateSubjectGradeConfig(
+  ws: WorkspaceState,
+  subjectId: string,
+  updater: (prev: SubjectGradeConfig, subject: Subject) => { gradeConfig: SubjectGradeConfig; creditHours?: number },
+): WorkspaceState {
+  const now = new Date().toISOString();
+  return {
+    ...ws,
+    subjects: ws.subjects.map((sub) => {
+      if (sub.id !== subjectId) return sub;
+      const currentCfg = normalizeSubjectGradeConfig(sub.gradeConfig, ws.collegeConfig);
+      const updated = updater(currentCfg, sub);
+      const nextCreditHours =
+        updated.creditHours !== undefined
+          ? clampScore(updated.creditHours, 0.5, 12)
+          : sub.creditHours;
+      return {
+        ...sub,
+        creditHours: nextCreditHours,
+        gradeConfig: {
+          ...normalizeSubjectGradeConfig(updated.gradeConfig, ws.collegeConfig),
+          updatedAt: now,
+        },
+        updatedAt: now,
+      };
+    }),
+  };
+}
+
+export function resetSubjectGradeToCollege(ws: WorkspaceState, subjectId: string): WorkspaceState {
+  const now = new Date().toISOString();
+  return updateSubjectGradeConfig(ws, subjectId, () => ({
+    creditHours: ws.collegeConfig.defaultCreditHours,
+    gradeConfig: createSubjectGradeConfigFromCollege(ws.collegeConfig, now),
+  }));
 }
 
 // ---------- Grade CRUD ----------
@@ -319,10 +257,17 @@ export function moveGradeOrder(ws: WorkspaceState, gradeId: string, direction: '
 export function deleteGrade(ws: WorkspaceState, gradeId: string): WorkspaceState {
   const removedSemIds = new Set(ws.semesters.filter((s) => s.gradeId === gradeId).map((s) => s.id));
   const removedSubIds = new Set(ws.subjects.filter((s) => removedSemIds.has(s.semesterId)).map((s) => s.id));
+  const nextSemesters = ws.semesters.filter((s) => !removedSemIds.has(s.id));
+  const nextActiveSemesterId =
+    ws.activeSemesterId && !removedSemIds.has(ws.activeSemesterId)
+      ? ws.activeSemesterId
+      : nextSemesters[0]?.id;
+
   return {
     ...ws,
+    activeSemesterId: nextActiveSemesterId,
     grades: normalizeOrder(ws.grades.filter((g) => g.id !== gradeId)),
-    semesters: ws.semesters.filter((s) => !removedSemIds.has(s.id)),
+    semesters: nextSemesters,
     subjects: ws.subjects.filter((s) => !removedSubIds.has(s.id)),
     customQuestions: ws.customQuestions.filter((q) => !q.subjectId || !removedSubIds.has(q.subjectId)),
     customExams: ws.customExams.filter((e) => !e.subjectId || !removedSubIds.has(e.subjectId)),
@@ -345,7 +290,16 @@ export function addSemester(
     order: siblings.length,
     updatedAt: now,
   };
-  return { ws: { ...ws, semesters: [...ws.semesters, semester] }, semester };
+  const nextSemesters = [...ws.semesters, semester];
+  const nextActiveSemesterId = ws.activeSemesterId ?? semester.id;
+  return {
+    ws: {
+      ...ws,
+      activeSemesterId: nextActiveSemesterId,
+      semesters: nextSemesters,
+    },
+    semester,
+  };
 }
 
 export function renameSemester(ws: WorkspaceState, semesterId: string, name: string): WorkspaceState {
@@ -375,9 +329,13 @@ export function moveSemester(ws: WorkspaceState, semesterId: string, targetGrade
 
 export function deleteSemester(ws: WorkspaceState, semesterId: string): WorkspaceState {
   const removedSubIds = new Set(ws.subjects.filter((s) => s.semesterId === semesterId).map((s) => s.id));
+  const nextSemesters = ws.semesters.filter((s) => s.id !== semesterId);
+  const nextActiveSemesterId =
+    ws.activeSemesterId === semesterId ? nextSemesters[0]?.id : ws.activeSemesterId;
   return {
     ...ws,
-    semesters: ws.semesters.filter((s) => s.id !== semesterId),
+    activeSemesterId: nextActiveSemesterId,
+    semesters: nextSemesters,
     subjects: ws.subjects.filter((s) => !removedSubIds.has(s.id)),
     customQuestions: ws.customQuestions.filter((q) => !q.subjectId || !removedSubIds.has(q.subjectId)),
     customExams: ws.customExams.filter((e) => !e.subjectId || !removedSubIds.has(e.subjectId)),
@@ -388,10 +346,22 @@ export function deleteSemester(ws: WorkspaceState, semesterId: string): Workspac
 
 export function addSubject(
   ws: WorkspaceState,
-  input: { semesterId: string; name: string; code?: string; description?: string },
+  input: {
+    semesterId: string;
+    name: string;
+    code?: string;
+    description?: string;
+    creditHours?: number;
+  },
 ): { ws: WorkspaceState; subject: Subject } {
   const siblings = ws.subjects.filter((s) => s.semesterId === input.semesterId);
   const now = new Date().toISOString();
+  const collegeCfg = normalizeCollegeConfig(ws.collegeConfig, now);
+  const creditHours = clampScore(
+    input.creditHours ?? collegeCfg.defaultCreditHours,
+    0.5,
+    12,
+  );
   const subject: Subject = {
     id: makeId('subject'),
     semesterId: input.semesterId,
@@ -399,6 +369,8 @@ export function addSubject(
     code: (input.code ?? '').trim(),
     description: (input.description ?? '').trim(),
     order: siblings.length,
+    creditHours,
+    gradeConfig: createSubjectGradeConfigFromCollege(collegeCfg, now),
     createdAt: now,
     updatedAt: now,
   };
@@ -406,6 +378,7 @@ export function addSubject(
   return {
     ws: {
       ...ws,
+      activeSemesterId: ws.activeSemesterId ?? input.semesterId,
       subjects: [...ws.subjects, subject],
     },
     subject,
@@ -415,7 +388,7 @@ export function addSubject(
 export function updateSubject(
   ws: WorkspaceState,
   subjectId: string,
-  patch: Partial<Pick<Subject, 'name' | 'code' | 'description'>>,
+  patch: Partial<Pick<Subject, 'name' | 'code' | 'description' | 'creditHours'>>,
 ): WorkspaceState {
   const now = new Date().toISOString();
   return {
@@ -427,6 +400,10 @@ export function updateSubject(
             name: patch.name !== undefined ? patch.name.trim() || s.name : s.name,
             code: patch.code !== undefined ? patch.code.trim() : s.code,
             description: patch.description !== undefined ? patch.description.trim() : s.description,
+            creditHours:
+              patch.creditHours !== undefined
+                ? clampScore(patch.creditHours, 0.5, 12)
+                : s.creditHours,
             updatedAt: now,
           }
         : s,
@@ -479,23 +456,10 @@ export function deleteSubject(ws: WorkspaceState, subjectId: string): WorkspaceS
   };
 }
 
-// ---------- Question & Exam CRUD (Per-Exam First) ----------
+// ---------- Question & Exam CRUD ----------
 
 export function upsertQuestion(ws: WorkspaceState, question: Question): WorkspaceState {
   const stamped: Question = { ...question, updatedAt: new Date().toISOString() };
-  if (isBuiltInQuestionId(stamped.id)) {
-    return {
-      ...ws,
-      deletedBuiltInQuestionIds: ws.deletedBuiltInQuestionIds.filter((id) => id !== stamped.id),
-      questionOverrides: {
-        ...ws.questionOverrides,
-        [stamped.id]: {
-          ...stamped,
-          subjectId: stamped.subjectId ?? defaultSubjectIdForBuiltInQuestion(stamped.id),
-        },
-      },
-    };
-  }
   const exists = ws.customQuestions.some((q) => q.id === stamped.id);
   return {
     ...ws,
@@ -505,13 +469,16 @@ export function upsertQuestion(ws: WorkspaceState, question: Question): Workspac
   };
 }
 
-export function bulkAddQuestions(ws: WorkspaceState, questions: Question[]): { ws: WorkspaceState; addedIds: string[] } {
+export function bulkAddQuestions(
+  ws: WorkspaceState,
+  questions: Question[],
+): { ws: WorkspaceState; addedIds: string[] } {
   if (questions.length === 0) return { ws, addedIds: [] };
   const now = new Date().toISOString();
   const existingIds = new Set(ws.customQuestions.map((q) => q.id));
   const addedIds: string[] = [];
   const toAdd = questions.map((q) => {
-    const id = !q.id || isBuiltInQuestionId(q.id) || existingIds.has(q.id) ? makeId('q') : q.id;
+    const id = !q.id || existingIds.has(q.id) ? makeId('q') : q.id;
     existingIds.add(id);
     addedIds.push(id);
     return { ...q, id, updatedAt: q.updatedAt ?? now };
@@ -524,20 +491,6 @@ export function bulkAddQuestions(ws: WorkspaceState, questions: Question[]): { w
 
 export function upsertExam(ws: WorkspaceState, exam: ExamDefinition): WorkspaceState {
   const stamped: ExamDefinition = { ...exam, updatedAt: new Date().toISOString() };
-  if (isBuiltInExamId(stamped.id)) {
-    return {
-      ...ws,
-      deletedBuiltInExamIds: ws.deletedBuiltInExamIds.filter((id) => id !== stamped.id),
-      examOverrides: {
-        ...(ws.examOverrides ?? {}),
-        [stamped.id]: {
-          ...stamped,
-          isBuiltIn: true,
-          subjectId: stamped.subjectId ?? defaultSubjectIdForBuiltInExam(stamped.id),
-        },
-      },
-    };
-  }
   const exists = ws.customExams.some((e) => e.id === stamped.id);
   return {
     ...ws,
@@ -560,9 +513,6 @@ export function upsertExamWithQuestions(
   return upsertExam(nextWs, exam);
 }
 
-/**
- * Atomic helper for importing a Named Exam Bundle (creates validated questions + custom exam together).
- */
 export function importExamBundle(
   ws: WorkspaceState,
   input: {
@@ -591,55 +541,25 @@ export function importExamBundle(
   return { ws: upsertExam(withQuestions, exam), exam };
 }
 
-/**
- * Removes an exam. Custom questions that are no longer referenced by any remaining
- * exam are cleaned up automatically so deleted exams leave no orphan clutter.
- */
 export function deleteExam(ws: WorkspaceState, examId: string): WorkspaceState {
-  let nextWs: WorkspaceState;
-  if (isBuiltInExamId(examId)) {
-    const nextOverrides = { ...(ws.examOverrides ?? {}) };
-    delete nextOverrides[examId];
-    nextWs = {
-      ...ws,
-      examOverrides: nextOverrides,
-      deletedBuiltInExamIds: ws.deletedBuiltInExamIds.includes(examId)
-        ? ws.deletedBuiltInExamIds
-        : [...ws.deletedBuiltInExamIds, examId],
-    };
-  } else {
-    nextWs = {
-      ...ws,
-      customExams: ws.customExams.filter((e) => e.id !== examId),
-    };
-  }
-
-  // Garbage-collect orphaned custom questions no longer linked to any exam
+  const nextExams = ws.customExams.filter((e) => e.id !== examId);
   const referenced = new Set<string>();
-  for (const e of nextWs.customExams) {
+  for (const e of nextExams) {
     for (const qid of e.questionIds) referenced.add(qid);
   }
-  for (const e of Object.values(nextWs.examOverrides ?? {})) {
-    for (const qid of e.questionIds) referenced.add(qid);
-  }
-
   return {
-    ...nextWs,
-    customQuestions: nextWs.customQuestions.filter((q) => referenced.has(q.id)),
+    ...ws,
+    customExams: nextExams,
+    customQuestions: ws.customQuestions.filter((q) => referenced.has(q.id)),
   };
 }
 
-/**
- * Detaches a question from a single exam without accidentally wiping it from
- * other exams (such as shared DIP Final Module Exams).
- */
 export function removeQuestionFromExam(
   ws: WorkspaceState,
   examId: string,
   questionId: string,
 ): WorkspaceState {
-  const allExams = getAllExams(ws);
-  const exam = allExams.find((e) => e.id === examId);
+  const exam = ws.customExams.find((e) => e.id === examId);
   if (!exam) return ws;
 
   const updatedExam: ExamDefinition = {
@@ -649,191 +569,83 @@ export function removeQuestionFromExam(
   };
 
   let nextWs = upsertExam(ws, updatedExam);
-
-  // Only remove custom question if no remaining exam references it
-  if (!isBuiltInQuestionId(questionId)) {
-    const stillUsed = getAllExams(nextWs).some((e) => e.questionIds.includes(questionId));
-    if (!stillUsed) {
-      nextWs = {
-        ...nextWs,
-        customQuestions: nextWs.customQuestions.filter((q) => q.id !== questionId),
-      };
-    }
+  const stillUsed = nextWs.customExams.some((e) => e.questionIds.includes(questionId));
+  if (!stillUsed) {
+    nextWs = {
+      ...nextWs,
+      customQuestions: nextWs.customQuestions.filter((q) => q.id !== questionId),
+    };
   }
   return nextWs;
 }
 
-/**
- * Clones a Global Pool item (subject or exam) into the user's account as an
- * independent editable copy inside the chosen Grade/Semester (and optional Subject).
- */
-export function cloneGlobalPoolToWorkspace(
-  ws: WorkspaceState,
-  item: GlobalPoolItem,
-  questions: Question[],
-  target: {
-    semesterId: string;
-    existingSubjectId?: string;
-    newSubjectName?: string;
-  },
-): { ws: WorkspaceState; subjectId: string; createdExamsCount: number } {
-  const now = new Date().toISOString();
-  let nextWs = ws;
-  let subjectId = target.existingSubjectId;
+// ---------- History Normalization & Backup / Restore ----------
 
-  if (!subjectId || !nextWs.subjects.some((s) => s.id === subjectId)) {
-    const subName = (target.newSubjectName || item.subjectName || item.title).trim();
-    const res = addSubject(nextWs, {
-      semesterId: target.semesterId,
-      name: subName,
-      code: '',
-      description: item.description || `Copied from Global Pool (by ${item.authorName})`,
-    });
-    nextWs = res.ws;
-    subjectId = res.subject.id;
-  }
+export function normalizeAttemptHistory(history: ExamAttemptRecord[]): ExamAttemptRecord[] {
+  return history.map((att) => ({
+    ...att,
+    subjectName: att.subjectName ?? 'Subject',
+  }));
+}
 
-  // Clone every question with a fresh ID so edits never collide
-  const idMap = new Map<string, string>();
-  const clonedQuestions: Question[] = questions.map((q) => {
-    const freshId = makeId('q');
-    idMap.set(q.id, freshId);
+export function normalizeWorkspaceState(
+  raw: Partial<WorkspaceState> | Record<string, unknown>,
+): WorkspaceState {
+  const collegeConfig = normalizeCollegeConfig(
+    raw.collegeConfig as Partial<CollegeGradingConfig> | undefined,
+  );
+  const grades = Array.isArray(raw.grades) ? (raw.grades as Grade[]) : [];
+  const semesters = Array.isArray(raw.semesters) ? (raw.semesters as Semester[]) : [];
+  const rawSubjects = Array.isArray(raw.subjects) ? (raw.subjects as Partial<Subject>[]) : [];
+
+  const subjects: Subject[] = rawSubjects.map((sub, idx) => {
+    const cleanSub = { ...(sub as Record<string, unknown>) };
+    delete cleanSub.isBuiltInDip;
+    const creditHours = clampScore(
+      Number(sub.creditHours ?? collegeConfig.defaultCreditHours),
+      0.5,
+      12,
+    );
     return {
-      ...q,
-      id: freshId,
-      subjectId,
-      updatedAt: now,
+      id: String(sub.id ?? makeId('subject')),
+      semesterId: String(sub.semesterId ?? ''),
+      name: String(sub.name ?? 'Untitled Subject'),
+      code: String(sub.code ?? ''),
+      description: String(sub.description ?? ''),
+      order: typeof sub.order === 'number' ? sub.order : idx,
+      creditHours,
+      gradeConfig: normalizeSubjectGradeConfig(sub.gradeConfig, collegeConfig),
+      createdAt: typeof sub.createdAt === 'string' ? sub.createdAt : new Date().toISOString(),
+      updatedAt: typeof sub.updatedAt === 'string' ? sub.updatedAt : undefined,
     };
   });
 
-  nextWs = {
-    ...nextWs,
-    customQuestions: [...nextWs.customQuestions, ...clonedQuestions],
-  };
+  const cleanQuestions = Array.isArray(raw.customQuestions)
+    ? (raw.customQuestions as (Question & { folderId?: string })[]).map(({ folderId: _f, ...q }) => q)
+    : [];
 
-  let createdExamsCount = 0;
-  if (item.examsSummary && item.examsSummary.length > 0) {
-    for (const ex of item.examsSummary) {
-      const mappedIds = ex.questionIds
-        .map((oldId) => idMap.get(oldId))
-        .filter((v): v is string => Boolean(v));
-      const finalIds = mappedIds.length > 0 ? mappedIds : clonedQuestions.map((q) => q.id);
-      const exam: ExamDefinition = {
-        id: makeId('exam'),
-        subjectId,
-        kind: 'custom',
-        title: ex.title,
-        subtitle: ex.subtitle || `Copied from Global Pool (${item.authorName})`,
-        recommendedMinutes: Math.max(5, Math.min(300, ex.recommendedMinutes || 30)),
-        questionIds: finalIds,
-        updatedAt: now,
-      };
-      nextWs = upsertExam(nextWs, exam);
-      createdExamsCount++;
-    }
-  } else if (clonedQuestions.length > 0) {
-    const exam: ExamDefinition = {
-      id: makeId('exam'),
-      subjectId,
-      kind: 'custom',
-      title: item.title,
-      subtitle: item.description || `Copied from Global Pool (${item.authorName})`,
-      recommendedMinutes: Math.max(15, Math.round(clonedQuestions.length * 1.5)),
-      questionIds: clonedQuestions.map((q) => q.id),
-      updatedAt: now,
-    };
-    nextWs = upsertExam(nextWs, exam);
-    createdExamsCount = 1;
-  }
+  const cleanExams = Array.isArray(raw.customExams)
+    ? (raw.customExams as (ExamDefinition & { isBuiltIn?: boolean })[]).map(
+        ({ isBuiltIn: _b, ...ex }) => ex,
+      )
+    : [];
 
-  return { ws: nextWs, subjectId, createdExamsCount };
-}
-
-/**
- * Non-destructively adds Network & Wireless (IT306) into 4th Grade -> Semester 1
- * for existing saved workspaces that predate this built-in subject.
- */
-export function ensureNetworkWirelessSeed(
-  ws: WorkspaceState,
-  nowIso: string = new Date().toISOString(),
-): { ws: WorkspaceState; added: boolean } {
-  const alreadyPresent = ws.subjects.some(
-    (s) =>
-      s.id === NW_SUBJECT_ID ||
-      (s.name.trim().toLowerCase() === 'network & wireless' && s.code.trim().toUpperCase() === 'IT306'),
-  );
-  if (alreadyPresent) return { ws, added: false };
-
-  const seed = createInitialWorkspace(nowIso);
-  let grades = [...ws.grades];
-  let semesters = [...ws.semesters];
-
-  if (!grades.some((g) => g.id === GRADE_4_ID)) {
-    grades = [...grades, seed.grades.find((g) => g.id === GRADE_4_ID)!];
-  }
-  if (!semesters.some((s) => s.id === GRADE_4_SEM_1_ID)) {
-    semesters = [...semesters, seed.semesters.find((s) => s.id === GRADE_4_SEM_1_ID)!];
-  }
-
-  const semSubjects = ws.subjects.filter((s) => s.semesterId === GRADE_4_SEM_1_ID);
-  const nextOrder =
-    semSubjects.length > 0 ? Math.max(...semSubjects.map((s) => s.order)) + 1 : 0;
-  const nwSeed = seed.subjects.find((s) => s.id === NW_SUBJECT_ID)!;
+  const rawActiveSem = typeof raw.activeSemesterId === 'string' ? raw.activeSemesterId : undefined;
+  const activeSemesterId =
+    rawActiveSem && semesters.some((s) => s.id === rawActiveSem)
+      ? rawActiveSem
+      : semesters[0]?.id;
 
   return {
-    ws: {
-      ...ws,
-      grades: normalizeOrder(grades),
-      semesters,
-      subjects: [...ws.subjects, { ...nwSeed, order: nextOrder }],
-    },
-    added: true,
-  };
-}
-
-export function resetDipSeed(ws: WorkspaceState): WorkspaceState {
-  const seed = createInitialWorkspace();
-  let grades = [...ws.grades];
-  let semesters = [...ws.semesters];
-  let subjects = [...ws.subjects];
-
-  if (!grades.some((g) => g.id === GRADE_4_ID)) {
-    grades = [...grades, seed.grades.find((g) => g.id === GRADE_4_ID)!];
-  }
-  if (!semesters.some((s) => s.id === GRADE_4_SEM_1_ID)) {
-    semesters = [...semesters, seed.semesters.find((s) => s.id === GRADE_4_SEM_1_ID)!];
-  }
-  if (!subjects.some((s) => s.id === DIP_SUBJECT_ID)) {
-    subjects = [...subjects, seed.subjects.find((s) => s.id === DIP_SUBJECT_ID)!];
-  } else {
-    subjects = subjects.map((s) => (s.id === DIP_SUBJECT_ID ? { ...s, isBuiltInDip: true } : s));
-  }
-
-  return {
-    ...ws,
-    grades: normalizeOrder(grades),
+    schemaVersion: 2,
+    activeSemesterId,
+    collegeConfig,
+    grades,
     semesters,
     subjects,
-    questionOverrides: {},
-    deletedBuiltInQuestionIds: [],
-    examOverrides: {},
-    deletedBuiltInExamIds: [],
+    customQuestions: cleanQuestions,
+    customExams: cleanExams,
   };
-}
-
-export function resetAllBuiltInSeeds(ws: WorkspaceState): WorkspaceState {
-  const withDip = resetDipSeed(ws);
-  return ensureNetworkWirelessSeed(withDip).ws;
-}
-
-// ---------- History Migration & Backup / Restore ----------
-
-export function migrateLegacyHistory(history: ExamAttemptRecord[]): ExamAttemptRecord[] {
-  return history.map((att) => ({
-    ...att,
-    subjectId: att.subjectId ?? DIP_SUBJECT_ID,
-    subjectName: att.subjectName ?? 'Digital Image Processing',
-  }));
 }
 
 export function createBackupEnvelope(
@@ -892,32 +704,9 @@ export function parseAndValidateBackup(rawJson: string): BackupValidationResult 
     }
   }
 
-  // Silently tolerate & strip legacy folders/notes fields from v1 backups
-  const safeWorkspace: WorkspaceState = {
-    schemaVersion: 2,
-    grades: ws.grades as Grade[],
-    semesters: ws.semesters as Semester[],
-    subjects: ws.subjects as Subject[],
-    customQuestions: (ws.customQuestions as Question[]).map(({ folderId: _f, ...q }: Question & { folderId?: string }) => q),
-    questionOverrides:
-      ws.questionOverrides && typeof ws.questionOverrides === 'object'
-        ? (ws.questionOverrides as Record<string, Question>)
-        : {},
-    deletedBuiltInQuestionIds: Array.isArray(ws.deletedBuiltInQuestionIds)
-      ? (ws.deletedBuiltInQuestionIds as string[])
-      : [],
-    customExams: ws.customExams as ExamDefinition[],
-    examOverrides:
-      ws.examOverrides && typeof ws.examOverrides === 'object'
-        ? (ws.examOverrides as Record<string, ExamDefinition>)
-        : {},
-    deletedBuiltInExamIds: Array.isArray(ws.deletedBuiltInExamIds)
-      ? (ws.deletedBuiltInExamIds as string[])
-      : [],
-  };
-
+  const safeWorkspace = normalizeWorkspaceState(ws);
   const safeHistory = Array.isArray(obj.history)
-    ? migrateLegacyHistory(obj.history as ExamAttemptRecord[])
+    ? normalizeAttemptHistory(obj.history as ExamAttemptRecord[])
     : [];
 
   return {
@@ -961,21 +750,17 @@ export function applyBackup(
   }
 
   const inc = envelope.workspace;
+  const mergedSemesters = mergeById(currentWorkspace.semesters, inc.semesters);
   const mergedWorkspace: WorkspaceState = {
     schemaVersion: 2,
+    activeSemesterId:
+      currentWorkspace.activeSemesterId ?? inc.activeSemesterId ?? mergedSemesters[0]?.id,
+    collegeConfig: currentWorkspace.collegeConfig,
     grades: mergeById(currentWorkspace.grades, inc.grades),
-    semesters: mergeById(currentWorkspace.semesters, inc.semesters),
+    semesters: mergedSemesters,
     subjects: mergeById(currentWorkspace.subjects, inc.subjects),
     customQuestions: mergeById(currentWorkspace.customQuestions, inc.customQuestions),
-    questionOverrides: { ...currentWorkspace.questionOverrides, ...inc.questionOverrides },
-    deletedBuiltInQuestionIds: Array.from(
-      new Set([...currentWorkspace.deletedBuiltInQuestionIds, ...inc.deletedBuiltInQuestionIds]),
-    ),
     customExams: mergeById(currentWorkspace.customExams, inc.customExams),
-    examOverrides: { ...currentWorkspace.examOverrides, ...inc.examOverrides },
-    deletedBuiltInExamIds: Array.from(
-      new Set([...currentWorkspace.deletedBuiltInExamIds, ...inc.deletedBuiltInExamIds]),
-    ),
   };
 
   const mergedHistory = mergeById(currentHistory, envelope.history)

@@ -8,7 +8,6 @@ import {
   MoveRight,
   Pencil,
   Plus,
-  Share2,
   Trash2,
 } from 'lucide-react';
 import {
@@ -16,22 +15,22 @@ import {
   ExamDefinition,
   Question,
   Subject,
+  SubjectGradeConfig,
   SubjectTab,
   WorkspaceState,
 } from '../types/exam';
 import { CATEGORY_LABELS, countQuestionStats, resolveQuestions } from '../utils/examEngine';
+import { computeSubjectGradeStats } from '../utils/gradingEngine';
 import {
   getAllQuestionsMap,
-  getExamQuestions,
   getSubjectExams,
   getSubjectPath,
   getSubjectQuestions,
 } from '../utils/workspaceStore';
-import { publishToGlobalPool } from '../lib/cloudService';
-import { DoctorAnalysisView } from './DoctorAnalysisView';
 import { ExamEditorModal } from './ExamEditorModal';
 import { AiPromptModal } from './AiPromptModal';
 import { SmartImportModal } from './SmartImportModal';
+import { SubjectGradeEditor } from './SubjectGradeEditor';
 import { ConfirmModal } from './ActionDialogs';
 
 interface SubjectWorkspaceViewProps {
@@ -39,8 +38,6 @@ interface SubjectWorkspaceViewProps {
   subject: Subject;
   activeTab: SubjectTab;
   history: ExamAttemptRecord[];
-  currentUser: { uid: string; displayName: string } | null;
-  onRequestSignIn: () => void;
   onTabChange: (tab: SubjectTab) => void;
   onSelectExam: (exam: ExamDefinition) => void;
   onEditSubject: (subject: Subject) => void;
@@ -53,6 +50,14 @@ interface SubjectWorkspaceViewProps {
     questions: Question[];
   }) => void;
   onDeleteExam: (examId: string) => void;
+  onUpdateSubjectGradeConfig: (
+    subjectId: string,
+    updater: (prev: SubjectGradeConfig, subject: Subject) => {
+      gradeConfig: SubjectGradeConfig;
+      creditHours?: number;
+    },
+  ) => void;
+  onResetSubjectGradeToCollege: (subjectId: string) => void;
 }
 
 export function SubjectWorkspaceView({
@@ -60,8 +65,6 @@ export function SubjectWorkspaceView({
   subject,
   activeTab,
   history,
-  currentUser,
-  onRequestSignIn,
   onTabChange,
   onSelectExam,
   onEditSubject,
@@ -69,15 +72,14 @@ export function SubjectWorkspaceView({
   onSaveExamWithQuestions,
   onImportExamBundle,
   onDeleteExam,
+  onUpdateSubjectGradeConfig,
+  onResetSubjectGradeToCollege,
 }: SubjectWorkspaceViewProps) {
   const [editorExam, setEditorExam] = useState<ExamDefinition | 'new' | null>(null);
   const [deleteExamTarget, setDeleteExamTarget] = useState<ExamDefinition | null>(null);
   const [openMenuExamId, setOpenMenuExamId] = useState<string | null>(null);
   const [showAiPrompt, setShowAiPrompt] = useState(false);
   const [showSmartImport, setShowSmartImport] = useState(false);
-  const [shareToast, setShareToast] = useState<string | null>(null);
-  const [shareTarget, setShareTarget] = useState<ExamDefinition | null>(null);
-  const [sharing, setSharing] = useState(false);
 
   useEffect(() => {
     if (!openMenuExamId) return;
@@ -98,8 +100,8 @@ export function SubjectWorkspaceView({
   const subjectExams = getSubjectExams(workspace, subject.id);
   const qMap = getAllQuestionsMap(workspace);
   const subjectHistory = history.filter((h) => h.subjectId === subject.id);
+  const gradeStats = computeSubjectGradeStats(subject, workspace.collegeConfig);
 
-  // Deduplicated count of questions across this subject's exams
   const totalExamQIds = new Set(subjectExams.flatMap((e) => e.questionIds));
   const examQuestionsResolved = resolveQuestions(Array.from(totalExamQIds), qMap);
   const stats = countQuestionStats(examQuestionsResolved);
@@ -147,21 +149,6 @@ export function SubjectWorkspaceView({
               type="button"
               onClick={() => {
                 setOpenMenuExamId(null);
-                if (!currentUser) {
-                  onRequestSignIn();
-                } else {
-                  setShareTarget(exam);
-                }
-              }}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
-            >
-              <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Share to Pool
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setOpenMenuExamId(null);
                 setDeleteExamTarget(exam);
               }}
               className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
@@ -181,9 +168,9 @@ export function SubjectWorkspaceView({
       <header className="space-y-4 border-b border-slate-200 pb-5 dark:border-slate-800">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
           <div className="space-y-1">
-            <p className="text-xs font-medium text-blue-700 dark:text-blue-400">
+            <p className="text-xs font-medium text-blue-700 tabular-nums dark:text-blue-400">
               {path.grade?.name ?? 'Grade'} / {path.semester?.name ?? 'Semester'}
-              {subject.code ? ` · ${subject.code}` : ''}
+              {subject.code ? ` · ${subject.code}` : ''} · {gradeStats.creditHours} Cr
             </p>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-100">
               {subject.name}
@@ -215,10 +202,16 @@ export function SubjectWorkspaceView({
           </div>
         </div>
 
-        {/* Streamlined 2-Tab Bar: Exams & Analysis ONLY */}
+        {/* 3-Tab Bar: Grades, Exams, Analysis */}
         <nav aria-label="Subject sections" className="flex items-center gap-6 overflow-x-auto">
           {(
             [
+              {
+                id: 'grades',
+                label: gradeStats.hasAnyScore
+                  ? `Grades (${gradeStats.totalEarned}/${gradeStats.totalMax})`
+                  : 'Grades',
+              },
               { id: 'exams', label: `Exams (${subjectExams.length})` },
               { id: 'analysis', label: 'Analysis' },
             ] as const
@@ -243,13 +236,25 @@ export function SubjectWorkspaceView({
         </nav>
       </header>
 
-      {shareToast && (
-        <div
-          role="status"
-          className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200"
-        >
-          {shareToast}
-        </div>
+      {/* GRADES TAB */}
+      {activeTab === 'grades' && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-4">
+            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              Grade Breakdown & Custom Flow
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Pre-configured from your College Settings. Enter scores or customize weights and coursework items for {subject.name} independently.
+            </p>
+          </div>
+          <SubjectGradeEditor
+            subject={subject}
+            collegeConfig={workspace.collegeConfig}
+            defaultShowStructureEditor
+            onUpdateGradeConfig={onUpdateSubjectGradeConfig}
+            onResetToCollege={onResetSubjectGradeToCollege}
+          />
+        </section>
       )}
 
       {/* EXAMS TAB */}
@@ -322,7 +327,6 @@ export function SubjectWorkspaceView({
             </div>
           ) : (
             <div className="space-y-8">
-              {/* Custom Exams */}
               {customExams.length > 0 && (
                 <section className="space-y-3">
                   <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
@@ -370,7 +374,6 @@ export function SubjectWorkspaceView({
                 </section>
               )}
 
-              {/* Built-in DIP Chapter Exams */}
               {chapterExams.length > 0 && (
                 <section className="space-y-3">
                   <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
@@ -392,9 +395,6 @@ export function SubjectWorkspaceView({
                               </span>{' '}
                               · {s.total} Q · {s.mcq} MCQ
                               {s.tf > 0 ? ` / ${s.tf} T/F` : ''}
-                              {s.doctor > 0 && s.nonDoctor > 0
-                                ? ` · ${s.doctor} Doctor / ${s.nonDoctor} Non-Doctor`
-                                : ''}
                               {best !== undefined && (
                                 <span className="font-semibold text-emerald-700 dark:text-emerald-400">
                                   {' '}· Best {best}%
@@ -424,11 +424,10 @@ export function SubjectWorkspaceView({
                 </section>
               )}
 
-              {/* Built-in DIP Final Module Exams */}
               {finalExams.length > 0 && (
                 <section className="space-y-3">
                   <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                    Final Module Exams (Disjoint 90-Q Sets)
+                    Final Exams
                   </h2>
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                     {finalExams.map((exam) => {
@@ -442,7 +441,7 @@ export function SubjectWorkspaceView({
                           <div className="space-y-2">
                             <div className="flex items-center justify-between text-xs text-slate-500 tabular-nums dark:text-slate-400">
                               <span className="font-semibold text-blue-700 dark:text-blue-400">
-                                Module Exam 0{exam.finalIndex} · {exam.recommendedMinutes} min
+                                {exam.recommendedMinutes} min
                               </span>
                               {renderExamMenu(exam)}
                             </div>
@@ -464,7 +463,7 @@ export function SubjectWorkspaceView({
                             onClick={() => onSelectExam(exam)}
                             className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40 dark:bg-blue-600 dark:hover:bg-blue-500"
                           >
-                            Launch Final {exam.finalIndex}
+                            Launch Final
                             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
                         </article>
@@ -479,16 +478,13 @@ export function SubjectWorkspaceView({
       )}
 
       {/* ANALYSIS TAB */}
-      {activeTab === 'analysis' &&
-        (subject.isBuiltInDip ? (
-          <DoctorAnalysisView history={subjectHistory} />
-        ) : (
-          <SubjectScopedAnalysis
-            subjectName={subject.name}
-            questions={examQuestionsResolved}
-            history={subjectHistory}
-          />
-        ))}
+      {activeTab === 'analysis' && (
+        <SubjectScopedAnalysis
+          subjectName={subject.name}
+          questions={examQuestionsResolved}
+          history={subjectHistory}
+        />
+      )}
 
       {editorExam && (
         <ExamEditorModal
@@ -532,11 +528,7 @@ export function SubjectWorkspaceView({
       {deleteExamTarget && (
         <ConfirmModal
           title={`Delete "${deleteExamTarget.title}"?`}
-          description={
-            deleteExamTarget.isBuiltIn
-              ? 'This removes the built-in exam from your workspace. You can restore it anytime using Restore Built-in Courses in Settings.'
-              : 'This permanently deletes the exam and any custom questions unique to it.'
-          }
+          description="This permanently deletes the exam and any custom questions unique to it."
           details={[`${deleteExamTarget.questionIds.length} question(s)`]}
           confirmLabel="Delete Exam"
           destructive
@@ -544,40 +536,6 @@ export function SubjectWorkspaceView({
           onConfirm={() => {
             onDeleteExam(deleteExamTarget.id);
             setDeleteExamTarget(null);
-          }}
-        />
-      )}
-
-      {shareTarget && currentUser && (
-        <ConfirmModal
-          title={`Share "${shareTarget.title}" to Global Pool?`}
-          description="This publishes a read-only copy of this exam and its questions so classmates can copy it. Your email, scores, and attempt history are never included."
-          details={[`${shareTarget.questionIds.length} question(s)`, `Subject: ${subject.name}`]}
-          confirmLabel={sharing ? 'Publishing…' : 'Publish to Pool'}
-          onCancel={() => !sharing && setShareTarget(null)}
-          onConfirm={async () => {
-            setSharing(true);
-            try {
-              await publishToGlobalPool(currentUser.uid, currentUser.displayName, {
-                kind: 'exam',
-                title: shareTarget.title,
-                description: shareTarget.subtitle,
-                subjectName: subject.name,
-                gradeTag: path.grade?.name ?? '',
-                exams: [
-                  {
-                    exam: shareTarget,
-                    questions: getExamQuestions(workspace, shareTarget),
-                  },
-                ],
-              });
-              setShareToast(`Published "${shareTarget.title}" to the Global Pool.`);
-            } catch {
-              setShareToast('Could not publish to Global Pool right now. Try again shortly.');
-            } finally {
-              setSharing(false);
-              setShareTarget(null);
-            }
           }}
         />
       )}

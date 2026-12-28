@@ -1,4 +1,4 @@
-export type ChapterNumber = 2 | 3 | 4 | 5 | 6 | 8 | 10;
+export type ChapterNumber = number;
 
 export type QuestionFormat = 'mcq' | 'tf';
 
@@ -46,15 +46,6 @@ export interface Question {
   updatedAt?: string;
 }
 
-export interface ChapterMeta {
-  number: ChapterNumber;
-  title: string;
-  shortTitle: string;
-  summary: string;
-  keyTopics: string[];
-  recommendedMinutes: number;
-}
-
 export interface ExamDefinition {
   id: string;
   subjectId?: string;
@@ -65,7 +56,6 @@ export interface ExamDefinition {
   finalIndex?: 1 | 2 | 3;
   recommendedMinutes: number;
   questionIds: string[];
-  isBuiltIn?: boolean;
   updatedAt?: string;
 }
 
@@ -130,19 +120,56 @@ export interface ExamAttemptRecord {
   summary: ExamResultSummary;
 }
 
-export type AppView = 'overview' | 'chapters' | 'finals' | 'analysis' | 'history' | 'runner' | 'results';
-
 export type WorkspaceView =
   | 'dashboard'
   | 'subject'
   | 'history'
-  | 'leaderboard'
-  | 'pool'
   | 'settings'
   | 'runner'
   | 'results';
 
-export type SubjectTab = 'exams' | 'analysis';
+export type SubjectTab = 'grades' | 'exams' | 'analysis';
+
+// ---------- College Grading Settings & Dynamic Subject Grade Status ----------
+
+export interface CourseworkTemplateItem {
+  id: string;
+  label: string;
+  maxScore: number;
+}
+
+export interface GpaScaleBand {
+  letter: string;
+  minPercent: number;
+  points: number;
+}
+
+export interface CollegeGradingConfig {
+  finalExamLabel: string;
+  finalExamMax: number;
+  defaultCreditHours: number;
+  passingPercent: number;
+  courseworkItems: CourseworkTemplateItem[];
+  gpaScale: GpaScaleBand[];
+  updatedAt?: string;
+}
+
+export interface SubjectGradeItem {
+  id: string;
+  label: string;
+  maxScore: number;
+  earnedScore?: number;
+}
+
+export interface SubjectGradeConfig {
+  finalExamLabel: string;
+  finalMax: number;
+  finalEarned?: number;
+  courseworkItems: SubjectGradeItem[];
+  updatedAt?: string;
+}
+
+// ---------- Academic Hierarchy ----------
 
 export interface Grade {
   id: string;
@@ -166,22 +193,21 @@ export interface Subject {
   code: string;
   description: string;
   order: number;
-  isBuiltInDip?: boolean;
+  creditHours: number;
+  gradeConfig: SubjectGradeConfig;
   createdAt: string;
   updatedAt?: string;
 }
 
 export interface WorkspaceState {
   schemaVersion: 2;
+  activeSemesterId?: string;
+  collegeConfig: CollegeGradingConfig;
   grades: Grade[];
   semesters: Semester[];
   subjects: Subject[];
   customQuestions: Question[];
-  questionOverrides: Record<string, Question>;
-  deletedBuiltInQuestionIds: string[];
   customExams: ExamDefinition[];
-  examOverrides: Record<string, ExamDefinition>;
-  deletedBuiltInExamIds: string[];
 }
 
 export interface WorkspaceBackupEnvelope {
@@ -192,13 +218,14 @@ export interface WorkspaceBackupEnvelope {
   history: ExamAttemptRecord[];
 }
 
-// ---------- Cloud, Sync, Leaderboard & Global Pool ----------
+// ---------- Cloud & Sync ----------
 
 export interface UserProfile {
   uid: string;
   displayName: string;
   photoURL?: string;
-  shareScoresOnLeaderboard: boolean;
+  activeSemesterId?: string;
+  collegeConfig?: CollegeGradingConfig;
   lastSyncedAt?: string;
   updatedAt: string;
 }
@@ -209,6 +236,7 @@ export interface SyncMeta {
 }
 
 export type SyncCollectionKey =
+  | 'settings'
   | 'grades'
   | 'semesters'
   | 'subjects'
@@ -236,44 +264,4 @@ export interface SyncDiffReport {
   cloudOnly: SyncDiffItem[];
   conflicts: SyncDiffItem[];
   inSyncCount: number;
-}
-
-export interface LeaderboardEntry {
-  id: string;
-  ownerUid: string;
-  displayName: string;
-  photoURL?: string;
-  subjectName: string;
-  examTitle: string;
-  bestScorePercent: number;
-  latestScorePercent: number;
-  correctCount?: number;
-  totalCount?: number;
-  attemptsCount: number;
-  updatedAt: string;
-}
-
-export interface GlobalPoolExamSummary {
-  title: string;
-  subtitle: string;
-  recommendedMinutes: number;
-  questionIds: string[];
-}
-
-export interface GlobalPoolItem {
-  id: string;
-  authorUid: string;
-  authorName: string;
-  kind: 'exam' | 'subject';
-  title: string;
-  description: string;
-  subjectName: string;
-  gradeTag: string;
-  examCount: number;
-  questionCount: number;
-  mcqCount: number;
-  tfCount: number;
-  examsSummary: GlobalPoolExamSummary[];
-  createdAt: string;
-  updatedAt: string;
 }

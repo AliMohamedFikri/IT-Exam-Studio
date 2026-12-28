@@ -9,17 +9,16 @@ import {
   LogIn,
   LogOut,
   Moon,
-  RotateCcw,
-  Shield,
   Sun,
   Upload,
 } from 'lucide-react';
 import {
+  CollegeGradingConfig,
   ExamAttemptRecord,
-  UserProfile,
   WorkspaceBackupEnvelope,
   WorkspaceState,
 } from '../types/exam';
+import { hasAnySubjectScore } from '../utils/gradingEngine';
 import {
   BackupValidationResult,
   createBackupEnvelope,
@@ -32,13 +31,13 @@ import {
 } from '../utils/firebaseConfig';
 import firestoreRulesText from '../../firestore.rules?raw';
 import { ConfirmModal } from './ActionDialogs';
+import { CollegeSettingsPanel } from './CollegeSettingsPanel';
 
 interface SettingsViewProps {
   workspace: WorkspaceState;
   history: ExamAttemptRecord[];
   theme: 'light' | 'dark';
   authUser: { uid: string; displayName: string; photoURL?: string; email?: string } | null;
-  profile: UserProfile | null;
   lastSyncedAt?: string;
   isSyncing: boolean;
   diagnostics: FirebaseConfigDiagnostics;
@@ -46,9 +45,8 @@ interface SettingsViewProps {
   onSignIn: () => void;
   onSignOut: () => void;
   onCheckSync: () => void;
-  onToggleLeaderboardSharing: (nextValue: boolean) => Promise<void>;
+  onSaveCollegeConfig: (nextConfig: CollegeGradingConfig, applyToUngraded: boolean) => void;
   onApplyBackup: (envelope: WorkspaceBackupEnvelope, mode: 'merge' | 'replace') => void;
-  onResetDipSeed: () => void;
 }
 
 export function SettingsView({
@@ -56,7 +54,6 @@ export function SettingsView({
   history,
   theme,
   authUser,
-  profile,
   lastSyncedAt,
   isSyncing,
   diagnostics,
@@ -64,20 +61,20 @@ export function SettingsView({
   onSignIn,
   onSignOut,
   onCheckSync,
-  onToggleLeaderboardSharing,
+  onSaveCollegeConfig,
   onApplyBackup,
-  onResetDipSeed,
 }: SettingsViewProps) {
   const [validation, setValidation] = useState<BackupValidationResult | null>(null);
   const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [confirmReplace, setConfirmReplace] = useState(false);
-  const [confirmResetDip, setConfirmResetDip] = useState(false);
-  const [togglingPrivacy, setTogglingPrivacy] = useState(false);
   const [copiedHost, setCopiedHost] = useState(false);
   const [copiedRules, setCopiedRules] = useState(false);
 
-  const shareEnabled = profile?.shareScoresOnLeaderboard ?? true;
+  const ungradedSubjectCount = workspace.subjects.filter(
+    (s) => !hasAnySubjectScore(s.gradeConfig),
+  ).length;
+
   const currentHost =
     typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : 'localhost';
   const customHost = isCustomDeploymentHost(currentHost);
@@ -99,7 +96,9 @@ export function SettingsView({
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(firestoreRulesText);
         setCopiedRules(true);
-        setStatusMessage('Copied firestore.rules to clipboard. Paste it into Firebase Console → Firestore Database → Rules and click Publish.');
+        setStatusMessage(
+          'Copied firestore.rules to clipboard. Paste it into Firebase Console -> Firestore Database -> Rules and click Publish.',
+        );
         window.setTimeout(() => setCopiedRules(false), 1500);
       }
     } catch {
@@ -141,7 +140,7 @@ export function SettingsView({
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
       <header className="space-y-1.5">
         <p className="text-xs font-semibold tracking-wide text-blue-700 dark:text-blue-400">
-          Account, Cloud Sync, Privacy & Backups
+          College Blueprint, Cloud Sync & Backups
         </p>
         <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
           Settings
@@ -157,6 +156,15 @@ export function SettingsView({
           {statusMessage}
         </div>
       )}
+
+      {/* College Grading Blueprint */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <CollegeSettingsPanel
+          collegeConfig={workspace.collegeConfig}
+          ungradedSubjectCount={ungradedSubjectCount}
+          onSave={onSaveCollegeConfig}
+        />
+      </section>
 
       {/* Account & Cloud Sync */}
       <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
@@ -195,7 +203,7 @@ export function SettingsView({
                 Guest Mode (Local Browser)
               </h2>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Sign in with Google to sync your subjects, exams, and scores to Cloud Firestore, share scores on the Leaderboard, and publish to the Global Pool.
+                Sign in with Google to back up your Grades, Semesters, College Settings, Subjects, Exams, and Grade Status privately to Cloud Firestore.
               </p>
             </div>
           )}
@@ -232,47 +240,6 @@ export function SettingsView({
               </button>
             )}
           </div>
-        </div>
-
-        {/* Leaderboard Privacy Opt-Out Toggle */}
-        <div className="flex items-start justify-between gap-4 border-t border-slate-200 pt-4 dark:border-slate-800">
-          <div className="space-y-0.5">
-            <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
-              <Shield className="h-4 w-4 text-blue-700 dark:text-blue-400" aria-hidden="true" />
-              Share my scores on Leaderboard
-            </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Only your display name, subject names, and exam scores appear publicly — never your email or private exam questions. Turning this off immediately removes your entries from the Leaderboard.
-            </p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={shareEnabled}
-            disabled={!authUser || togglingPrivacy}
-            onClick={async () => {
-              setTogglingPrivacy(true);
-              try {
-                await onToggleLeaderboardSharing(!shareEnabled);
-                setStatusMessage(
-                  !shareEnabled
-                    ? 'Leaderboard score sharing enabled.'
-                    : 'Leaderboard score sharing turned off and your public entries were removed.',
-                );
-              } finally {
-                setTogglingPrivacy(false);
-              }
-            }}
-            className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-40 ${
-              shareEnabled ? 'bg-blue-700 dark:bg-blue-600' : 'bg-slate-300 dark:bg-slate-700'
-            }`}
-          >
-            <span
-              className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                shareEnabled ? 'translate-x-6' : 'translate-x-1'
-              }`}
-            />
-          </button>
         </div>
 
         {/* Firebase Connection & Setup Diagnostics */}
@@ -362,20 +329,20 @@ export function SettingsView({
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
               <p>
                 {customHost
-                  ? `Running on "${currentHost}" in Local Guest Mode targeting "${diagnostics.projectId}". Legacy project fallback has been retired. Missing build secrets: `
+                  ? `Running on "${currentHost}" in Local Guest Mode targeting "${diagnostics.projectId}". Missing build secrets: `
                   : `Cloud Sync is paused in Local Guest Mode targeting "${diagnostics.projectId}". Missing build secrets: `}
                 <span className="font-mono">{diagnostics.missingRequiredKeys.join(', ')}</span>
                 {diagnostics.hasPartialEnvOverrides
                   ? ` (found partial keys: ${diagnostics.presentOverrideKeys.join(', ')}).`
                   : '.'}{' '}
-                Add <span className="font-mono">VITE_FIREBASE_*</span> secrets in GitHub Repository → Settings → Secrets and variables → Actions and re-run Deploy Pages to enable Google Sign-In and Firestore.
+                Add <span className="font-mono">VITE_FIREBASE_*</span> secrets in GitHub Repository &rarr; Settings &rarr; Secrets and variables &rarr; Actions to enable Google Sign-In and Firestore.
               </p>
             </div>
           ) : (
             <div className="flex items-start gap-2 pt-1 text-xs leading-relaxed text-emerald-800 dark:text-emerald-300">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
               <p>
-                Active build is connected via environment secrets to <span className="font-mono">{diagnostics.projectId}</span>. Ensure <span className="font-mono">{currentHost}</span> is listed under Authentication → Settings → Authorized domains, and <span className="font-mono">firestore.rules</span> is published to database <span className="font-mono">{diagnostics.firestoreDatabaseId}</span>.
+                Active build is connected via environment secrets to <span className="font-mono">{diagnostics.projectId}</span>. Ensure <span className="font-mono">{currentHost}</span> is listed under Authentication &rarr; Settings &rarr; Authorized domains, and updated <span className="font-mono">firestore.rules</span> is published to database <span className="font-mono">{diagnostics.firestoreDatabaseId}</span>.
               </p>
             </div>
           )}
@@ -420,8 +387,8 @@ export function SettingsView({
               {workspace.grades.length} {workspace.grades.length === 1 ? 'grade' : 'grades'} ·{' '}
               {workspace.semesters.length} {workspace.semesters.length === 1 ? 'semester' : 'semesters'} ·{' '}
               {workspace.subjects.length} {workspace.subjects.length === 1 ? 'subject' : 'subjects'} ·{' '}
-              {workspace.customExams.length} custom {workspace.customExams.length === 1 ? 'exam' : 'exams'} ·{' '}
-              {workspace.customQuestions.length} custom {workspace.customQuestions.length === 1 ? 'question' : 'questions'} ·{' '}
+              {workspace.customExams.length} {workspace.customExams.length === 1 ? 'exam' : 'exams'} ·{' '}
+              {workspace.customQuestions.length} {workspace.customQuestions.length === 1 ? 'question' : 'questions'} ·{' '}
               {history.length} {history.length === 1 ? 'attempt' : 'attempts'}
             </p>
           </div>
@@ -457,8 +424,8 @@ export function SettingsView({
         {validation?.ok && validation.stats && (
           <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
             <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-              Validated: {validation.stats.subjects} subjects · {validation.stats.customExams} custom exams ·{' '}
-              {validation.stats.customQuestions} custom Q · {validation.stats.history} attempts
+              Validated: {validation.stats.subjects} subjects · {validation.stats.customExams} exams ·{' '}
+              {validation.stats.customQuestions} Q · {validation.stats.history} attempts
             </p>
             <div className="flex flex-wrap gap-2">
               {(['merge', 'replace'] as const).map((m) => (
@@ -496,48 +463,14 @@ export function SettingsView({
         )}
       </section>
 
-      {/* Safe Built-In Courses Reset */}
-      <section className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 sm:flex-row sm:items-center dark:border-slate-800 dark:bg-slate-900">
-        <div>
-          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-            Restore Built-in Courses
-          </h2>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Restores Digital Image Processing (DIP 401 · 420 Q, 10 exams) and Network &amp; Wireless (IT306 · 225 MCQs, 4 chapter exams) in 4th Grade · Semester 1 without touching your custom subjects or exams.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setConfirmResetDip(true)}
-          className="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-        >
-          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-          Restore Built-in Courses
-        </button>
-      </section>
-
       {confirmReplace && (
         <ConfirmModal
           title="Replace entire workspace?"
-          description="This overwrites all local Grades, Semesters, Subjects, Exams, and Attempt History with the selected backup file."
+          description="This overwrites all local Grades, Semesters, Subjects, Grade Status entries, Exams, and Attempt History with the selected backup file."
           confirmLabel="Replace All"
           destructive
           onCancel={() => setConfirmReplace(false)}
           onConfirm={executeImport}
-        />
-      )}
-
-      {confirmResetDip && (
-        <ConfirmModal
-          title="Restore built-in courses?"
-          description="This restores Digital Image Processing (420 questions, 10 exams) and Network & Wireless (225 questions, 4 chapter exams) and resets edits made to built-in exams. All custom subjects and exams stay untouched."
-          confirmLabel="Restore Courses"
-          onCancel={() => setConfirmResetDip(false)}
-          onConfirm={() => {
-            onResetDipSeed();
-            setConfirmResetDip(false);
-            setStatusMessage('Built-in courses (DIP 401 & Network & Wireless IT306) restored safely.');
-          }}
         />
       )}
     </div>

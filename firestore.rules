@@ -40,10 +40,6 @@ service cloud.firestore {
       return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
     }
 
-    function isOptionalBool(data, key) {
-      return !(key in data) || data[key] is bool;
-    }
-
     function isOptionalNumber(data, key, minVal, maxVal) {
       return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
     }
@@ -52,17 +48,64 @@ service cloud.firestore {
       return arr is list && arr.size() <= maxSize && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 160));
     }
 
+    function isValidCollegeConfig(cfg) {
+      return cfg is map
+        && cfg.keys().hasAll([
+          'finalExamLabel',
+          'finalExamMax',
+          'defaultCreditHours',
+          'passingPercent',
+          'courseworkItems',
+          'gpaScale'
+        ])
+        && cfg.keys().hasOnly([
+          'finalExamLabel',
+          'finalExamMax',
+          'defaultCreditHours',
+          'passingPercent',
+          'courseworkItems',
+          'gpaScale',
+          'updatedAt'
+        ])
+        && isStringInRange(cfg.finalExamLabel, 1, 80)
+        && cfg.finalExamMax is number && cfg.finalExamMax >= 0 && cfg.finalExamMax <= 1000
+        && cfg.defaultCreditHours is number && cfg.defaultCreditHours >= 0.5 && cfg.defaultCreditHours <= 12
+        && cfg.passingPercent is number && cfg.passingPercent >= 0 && cfg.passingPercent <= 100
+        && cfg.courseworkItems is list && cfg.courseworkItems.size() <= 20
+        && (cfg.courseworkItems.size() == 0 || cfg.courseworkItems[0] is map)
+        && cfg.gpaScale is list && cfg.gpaScale.size() >= 1 && cfg.gpaScale.size() <= 20
+        && cfg.gpaScale[0] is map
+        && isOptionalString(cfg, 'updatedAt', 40);
+    }
+
+    function isValidSubjectGradeConfig(cfg) {
+      return cfg is map
+        && cfg.keys().hasAll(['finalExamLabel', 'finalMax', 'courseworkItems'])
+        && cfg.keys().hasOnly([
+          'finalExamLabel',
+          'finalMax',
+          'finalEarned',
+          'courseworkItems',
+          'updatedAt'
+        ])
+        && isStringInRange(cfg.finalExamLabel, 1, 80)
+        && cfg.finalMax is number && cfg.finalMax >= 0 && cfg.finalMax <= 1000
+        && isOptionalNumber(cfg, 'finalEarned', 0, 1000)
+        && cfg.courseworkItems is list && cfg.courseworkItems.size() <= 30
+        && (cfg.courseworkItems.size() == 0 || cfg.courseworkItems[0] is map)
+        && isOptionalString(cfg, 'updatedAt', 40);
+    }
+
     // ---------- Entity Validation Blueprints ----------
 
     function isValidProfile(data, uid) {
-      return data.keys().hasAll(['uid', 'displayName', 'shareScoresOnLeaderboard', 'updatedAt'])
+      return data.keys().hasAll(['uid', 'displayName', 'updatedAt'])
         && data.keys().hasOnly([
           'uid',
           'displayName',
           'photoURL',
-          'shareScoresOnLeaderboard',
-          'deletedBuiltInExamIds',
-          'deletedBuiltInQuestionIds',
+          'activeSemesterId',
+          'collegeConfig',
           'lastSyncedAt',
           'updatedAt'
         ])
@@ -70,9 +113,8 @@ service cloud.firestore {
         && isValidId(data.uid)
         && isStringInRange(data.displayName, 1, 120)
         && isOptionalString(data, 'photoURL', 500)
-        && data.shareScoresOnLeaderboard is bool
-        && (!('deletedBuiltInExamIds' in data) || isBoundedStringList(data.deletedBuiltInExamIds, 50))
-        && (!('deletedBuiltInQuestionIds' in data) || isBoundedStringList(data.deletedBuiltInQuestionIds, 500))
+        && isOptionalString(data, 'activeSemesterId', 128)
+        && (!('collegeConfig' in data) || isValidCollegeConfig(data.collegeConfig))
         && isOptionalString(data, 'lastSyncedAt', 40)
         && isStringInRange(data.updatedAt, 10, 40);
     }
@@ -108,7 +150,8 @@ service cloud.firestore {
           'code',
           'description',
           'order',
-          'isBuiltInDip',
+          'creditHours',
+          'gradeConfig',
           'createdAt',
           'updatedAt'
         ])
@@ -119,7 +162,8 @@ service cloud.firestore {
         && isOptionalString(data, 'code', 40)
         && isOptionalString(data, 'description', 1000)
         && data.order is number && data.order >= 0 && data.order <= 500
-        && isOptionalBool(data, 'isBuiltInDip')
+        && isOptionalNumber(data, 'creditHours', 0.5, 12)
+        && (!('gradeConfig' in data) || isValidSubjectGradeConfig(data.gradeConfig))
         && isOptionalString(data, 'createdAt', 40)
         && isStringInRange(data.updatedAt, 10, 40);
     }
@@ -137,7 +181,6 @@ service cloud.firestore {
           'questionIds',
           'chapter',
           'finalIndex',
-          'isBuiltIn',
           'updatedAt'
         ])
         && isValidId(data.id)
@@ -150,7 +193,6 @@ service cloud.firestore {
         && isBoundedStringList(data.questionIds, 300)
         && isOptionalNumber(data, 'chapter', 1, 50)
         && isOptionalNumber(data, 'finalIndex', 1, 10)
-        && isOptionalBool(data, 'isBuiltIn')
         && isStringInRange(data.updatedAt, 10, 40);
     }
 
@@ -182,7 +224,6 @@ service cloud.firestore {
           'correctIndex',
           'explanation',
           'examTip',
-          'isOverride',
           'updatedAt'
         ])
         && isValidId(data.id)
@@ -198,7 +239,6 @@ service cloud.firestore {
         && data.correctIndex is number && data.correctIndex >= 0 && data.correctIndex <= 3
         && isStringInRange(data.explanation, 0, 2500)
         && isOptionalString(data, 'examTip', 500)
-        && isOptionalBool(data, 'isOverride')
         && isStringInRange(data.updatedAt, 10, 40);
     }
 
@@ -242,100 +282,6 @@ service cloud.firestore {
         && data.summary is map;
     }
 
-    function isValidLeaderboardEntry(data) {
-      return data.keys().hasAll([
-          'id',
-          'ownerUid',
-          'displayName',
-          'subjectName',
-          'examTitle',
-          'bestScorePercent',
-          'latestScorePercent',
-          'attemptsCount',
-          'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'id',
-          'ownerUid',
-          'displayName',
-          'photoURL',
-          'subjectName',
-          'examTitle',
-          'bestScorePercent',
-          'latestScorePercent',
-          'correctCount',
-          'totalCount',
-          'attemptsCount',
-          'updatedAt'
-        ])
-        && isValidId(data.id)
-        && data.ownerUid == request.auth.uid
-        && isStringInRange(data.displayName, 1, 120)
-        && isOptionalString(data, 'photoURL', 500)
-        && isStringInRange(data.subjectName, 1, 160)
-        && isStringInRange(data.examTitle, 1, 200)
-        && data.bestScorePercent is number && data.bestScorePercent >= 0 && data.bestScorePercent <= 100
-        && data.latestScorePercent is number && data.latestScorePercent >= 0 && data.latestScorePercent <= 100
-        && isOptionalNumber(data, 'correctCount', 0, 1000)
-        && isOptionalNumber(data, 'totalCount', 0, 1000)
-        && data.attemptsCount is number && data.attemptsCount >= 1 && data.attemptsCount <= 10000
-        && isStringInRange(data.updatedAt, 10, 40);
-    }
-
-    function isValidGlobalPoolItem(data) {
-      return data.keys().hasAll([
-          'id',
-          'authorUid',
-          'authorName',
-          'kind',
-          'title',
-          'subjectName',
-          'examCount',
-          'questionCount',
-          'mcqCount',
-          'tfCount',
-          'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'id',
-          'authorUid',
-          'authorName',
-          'kind',
-          'title',
-          'description',
-          'subjectName',
-          'gradeTag',
-          'examCount',
-          'questionCount',
-          'mcqCount',
-          'tfCount',
-          'examsSummary',
-          'createdAt',
-          'updatedAt'
-        ])
-        && isValidId(data.id)
-        && data.authorUid == request.auth.uid
-        && isStringInRange(data.authorName, 1, 120)
-        && data.kind in ['exam', 'subject']
-        && isStringInRange(data.title, 1, 200)
-        && isOptionalString(data, 'description', 600)
-        && isStringInRange(data.subjectName, 1, 160)
-        && isOptionalString(data, 'gradeTag', 60)
-        && data.examCount is number && data.examCount >= 1 && data.examCount <= 50
-        && data.questionCount is number && data.questionCount >= 1 && data.questionCount <= 1500
-        && data.mcqCount is number && data.mcqCount >= 0 && data.mcqCount <= 1500
-        && data.tfCount is number && data.tfCount >= 0 && data.tfCount <= 1500
-        && (!('examsSummary' in data) || (data.examsSummary is list && data.examsSummary.size() <= 30))
-        && isOptionalString(data, 'createdAt', 40)
-        && isStringInRange(data.updatedAt, 10, 40);
-    }
-
-    function isPoolAuthor(poolId) {
-      return isVerified()
-        && exists(/databases/$(database)/documents/globalPool/$(poolId))
-        && get(/databases/$(database)/documents/globalPool/$(poolId)).data.authorUid == request.auth.uid;
-    }
-
     // ---------- Strictly Private User Workspace ----------
     match /users/{uid} {
       allow get: if isValidId(uid) && isOwner(uid);
@@ -345,9 +291,8 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName',
           'photoURL',
-          'shareScoresOnLeaderboard',
-          'deletedBuiltInExamIds',
-          'deletedBuiltInQuestionIds',
+          'activeSemesterId',
+          'collegeConfig',
           'lastSyncedAt',
           'updatedAt'
         ]);
@@ -382,7 +327,17 @@ service cloud.firestore {
         allow update: if isValidId(subjectId) && isVerified() && isOwner(uid) && isValidSubject(incoming(), uid)
           && incoming().id == existing().id
           && incoming().ownerUid == existing().ownerUid
-          && incoming().diff(existing()).affectedKeys().hasOnly(['semesterId', 'name', 'code', 'description', 'order', 'isBuiltInDip', 'createdAt', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'semesterId',
+            'name',
+            'code',
+            'description',
+            'order',
+            'creditHours',
+            'gradeConfig',
+            'createdAt',
+            'updatedAt'
+          ]);
         allow delete: if isValidId(subjectId) && isVerified() && isOwner(uid);
       }
 
@@ -393,7 +348,7 @@ service cloud.firestore {
         allow update: if isValidId(examId) && isVerified() && isOwner(uid) && isValidExam(incoming(), uid)
           && incoming().id == existing().id
           && incoming().ownerUid == existing().ownerUid
-          && incoming().diff(existing()).affectedKeys().hasOnly(['subjectId', 'kind', 'title', 'subtitle', 'recommendedMinutes', 'questionIds', 'chapter', 'finalIndex', 'isBuiltIn', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['subjectId', 'kind', 'title', 'subtitle', 'recommendedMinutes', 'questionIds', 'chapter', 'finalIndex', 'updatedAt']);
         allow delete: if isValidId(examId) && isVerified() && isOwner(uid);
       }
 
@@ -404,7 +359,7 @@ service cloud.firestore {
         allow update: if isValidId(questionId) && isVerified() && isOwner(uid) && isValidQuestion(incoming(), uid)
           && incoming().id == existing().id
           && incoming().ownerUid == existing().ownerUid
-          && incoming().diff(existing()).affectedKeys().hasOnly(['subjectId', 'chapter', 'topic', 'format', 'category', 'mindStyle', 'stem', 'options', 'correctIndex', 'explanation', 'examTip', 'isOverride', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['subjectId', 'chapter', 'topic', 'format', 'category', 'mindStyle', 'stem', 'options', 'correctIndex', 'explanation', 'examTip', 'updatedAt']);
         allow delete: if isValidId(questionId) && isVerified() && isOwner(uid);
       }
 
@@ -414,64 +369,6 @@ service cloud.firestore {
         allow create: if isValidId(attemptId) && isVerified() && isOwner(uid) && isValidAttempt(incoming(), uid) && incoming().id == attemptId;
         allow update: if false; // Attempt history records are immutable snapshots
         allow delete: if isValidId(attemptId) && isVerified() && isOwner(uid);
-      }
-    }
-
-    // ---------- Public Opt-Out Leaderboard (Zero PII) ----------
-    match /leaderboard/{entryId} {
-      allow list: if resource.data.attemptsCount >= 1 || (isVerified() && resource.data.ownerUid == request.auth.uid);
-      allow get: if isValidId(entryId);
-      allow create: if isValidId(entryId) && isVerified() && isValidLeaderboardEntry(incoming()) && incoming().id == entryId;
-      allow update: if isValidId(entryId) && isVerified() && isValidLeaderboardEntry(incoming())
-        && incoming().id == existing().id
-        && incoming().ownerUid == existing().ownerUid
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName',
-          'photoURL',
-          'subjectName',
-          'examTitle',
-          'bestScorePercent',
-          'latestScorePercent',
-          'correctCount',
-          'totalCount',
-          'attemptsCount',
-          'updatedAt'
-        ]);
-      allow delete: if isValidId(entryId) && isVerified() && existing().ownerUid == request.auth.uid;
-    }
-
-    // ---------- Community Global Pool (Zero PII / Zero Scores) ----------
-    match /globalPool/{poolId} {
-      allow list: if resource.data.questionCount >= 1;
-      allow get: if isValidId(poolId);
-      allow create: if isValidId(poolId) && isVerified() && isValidGlobalPoolItem(incoming()) && incoming().id == poolId;
-      allow update: if isValidId(poolId) && isVerified() && isValidGlobalPoolItem(incoming())
-        && incoming().id == existing().id
-        && incoming().authorUid == existing().authorUid
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'authorName',
-          'title',
-          'description',
-          'subjectName',
-          'gradeTag',
-          'examCount',
-          'questionCount',
-          'mcqCount',
-          'tfCount',
-          'examsSummary',
-          'updatedAt'
-        ]);
-      allow delete: if isValidId(poolId) && isVerified() && existing().authorUid == request.auth.uid;
-
-      match /questions/{questionId} {
-        allow list: if exists(/databases/$(database)/documents/globalPool/$(poolId));
-        allow get: if isValidId(poolId) && isValidId(questionId);
-        allow create: if isValidId(poolId) && isValidId(questionId) && isPoolAuthor(poolId) && isValidQuestion(incoming(), request.auth.uid) && incoming().id == questionId;
-        allow update: if isValidId(poolId) && isValidId(questionId) && isPoolAuthor(poolId) && isValidQuestion(incoming(), request.auth.uid)
-          && incoming().id == existing().id
-          && incoming().ownerUid == existing().ownerUid
-          && incoming().diff(existing()).affectedKeys().hasOnly(['subjectId', 'chapter', 'topic', 'format', 'category', 'mindStyle', 'stem', 'options', 'correctIndex', 'explanation', 'examTip', 'isOverride', 'updatedAt']);
-        allow delete: if isValidId(poolId) && isValidId(questionId) && isPoolAuthor(poolId);
       }
     }
   }

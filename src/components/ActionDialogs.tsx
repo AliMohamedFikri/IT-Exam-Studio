@@ -306,8 +306,16 @@ interface SubjectModalProps {
   initialName?: string;
   initialCode?: string;
   initialDescription?: string;
+  initialCreditHours?: number;
+  collegeSummaryText?: string;
   onCancel: () => void;
-  onSave: (data: { semesterId: string; name: string; code: string; description: string }) => void;
+  onSave: (data: {
+    semesterId: string;
+    name: string;
+    code: string;
+    description: string;
+    creditHours: number;
+  }) => void;
 }
 
 export function SubjectModal({
@@ -317,6 +325,8 @@ export function SubjectModal({
   initialName = '',
   initialCode = '',
   initialDescription = '',
+  initialCreditHours = 3,
+  collegeSummaryText,
   onCancel,
   onSave,
 }: SubjectModalProps) {
@@ -324,6 +334,7 @@ export function SubjectModal({
   const [name, setName] = useState(initialName);
   const [code, setCode] = useState(initialCode);
   const [description, setDescription] = useState(initialDescription);
+  const [creditHours, setCreditHours] = useState(initialCreditHours);
   const [error, setError] = useState('');
 
   const handleSubmit = (e: FormEvent) => {
@@ -336,7 +347,16 @@ export function SubjectModal({
       setError('Please select a target semester.');
       return;
     }
-    onSave({ semesterId, name: name.trim(), code: code.trim(), description: description.trim() });
+    const safeCredits = Number.isFinite(creditHours)
+      ? Math.min(12, Math.max(0.5, Math.round(creditHours * 100) / 100))
+      : 3;
+    onSave({
+      semesterId,
+      name: name.trim(),
+      code: code.trim(),
+      description: description.trim(),
+      creditHours: safeCredits,
+    });
   };
 
   return (
@@ -363,7 +383,8 @@ export function SubjectModal({
             </h2>
             {mode === 'create' && (
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Ready for exams, AI Copy prompts, and smart imports.
+                {collegeSummaryText ??
+                  'Inherits your College Settings grading breakdown automatically.'}
               </p>
             )}
           </div>
@@ -378,20 +399,35 @@ export function SubjectModal({
         </div>
 
         <div className="mt-5 space-y-4">
-          <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-            Subject Name
-            <input
-              type="text"
-              autoFocus
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                if (error) setError('');
-              }}
-              placeholder="e.g., Operating Systems"
-              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-            />
-          </label>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <label className="block text-sm font-medium text-slate-700 sm:col-span-2 dark:text-slate-300">
+              Subject Name
+              <input
+                type="text"
+                autoFocus
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (error) setError('');
+                }}
+                placeholder="e.g., Digital Image Processing"
+                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+            </label>
+
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+              Credit Hours
+              <input
+                type="number"
+                min={0.5}
+                max={12}
+                step="0.5"
+                value={creditHours}
+                onChange={(e) => setCreditHours(Number(e.target.value))}
+                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+            </label>
+          </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
@@ -400,7 +436,7 @@ export function SubjectModal({
                 type="text"
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
-                placeholder="e.g., CS 302"
+                placeholder="e.g., CS 401"
                 className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               />
             </label>

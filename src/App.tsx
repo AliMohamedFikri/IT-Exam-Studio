@@ -3,15 +3,16 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import { AlertCircle, CheckCircle2, Cloud, Menu, Plus, X } from 'lucide-react';
 import {
   ActiveExamSession,
+  CollegeGradingConfig,
   ExamAttemptRecord,
   ExamDefinition,
   ExamMode,
-  GlobalPoolItem,
   Grade,
   MindFilter,
   Question,
   Semester,
   Subject,
+  SubjectGradeConfig,
   SubjectTab,
   SyncDiffReport,
   SyncMeta,
@@ -22,30 +23,29 @@ import {
   WorkspaceView,
 } from './types/exam';
 import {
-  CHAPTER_EXAMS,
   evaluateExam,
   filterAndOrderQuestionIds,
 } from './utils/examEngine';
+import { createDefaultCollegeConfig, hasAnySubjectScore } from './utils/gradingEngine';
 import {
   loadActiveSession,
   loadAttemptHistory,
+  loadSidebarCollapsed,
   loadSyncMeta,
   loadThemePreference,
   loadWorkspace,
   saveActiveSession,
   saveAttemptHistory,
+  saveSidebarCollapsed,
   saveSyncMeta,
   saveThemePreference,
   saveWorkspace,
 } from './utils/storage';
 import {
-  DIP_SUBJECT_ID,
-  NW_SUBJECT_ID,
   addGrade,
   addSemester,
   addSubject,
   applyBackup,
-  cloneGlobalPoolToWorkspace,
   countGradeDeleteImpact,
   countSemesterDeleteImpact,
   countSubjectDeleteImpact,
@@ -64,8 +64,12 @@ import {
   moveSubjectOrder,
   renameGrade,
   renameSemester,
-  resetAllBuiltInSeeds,
+  resetSubjectGradeToCollege,
+  resolveActiveSemester,
+  setActiveSemester,
+  updateCollegeConfig,
   updateSubject,
+  updateSubjectGradeConfig,
   upsertExamWithQuestions,
 } from './utils/workspaceStore';
 import {
@@ -84,12 +88,9 @@ import {
 } from './lib/firebase';
 import {
   CloudWorkspaceSnapshot,
-  publishUserLeaderboardSummaries,
   pullCloudWorkspace,
   pushCloudWorkspace,
   recordAttemptInCloud,
-  removeUserLeaderboardEntries,
-  saveUserProfile,
 } from './lib/cloudService';
 import { WorkspaceSidebar } from './components/WorkspaceSidebar';
 import { DashboardView } from './components/DashboardView';
@@ -98,10 +99,9 @@ import { ExamSetupModal } from './components/ExamSetupModal';
 import { ExamRunner } from './components/ExamRunner';
 import { ResultsView } from './components/ResultsView';
 import { HistoryView } from './components/HistoryView';
-import { LeaderboardView } from './components/LeaderboardView';
-import { GlobalPoolView } from './components/GlobalPoolView';
 import { SettingsView } from './components/SettingsView';
 import { SyncConflictModal } from './components/SyncConflictModal';
+import { CollegeSettingsModal } from './components/CollegeSettingsModal';
 import {
   ConfirmModal,
   MoveItemModal,
@@ -111,11 +111,13 @@ import {
 
 export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => loadThemePreference());
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => loadSidebarCollapsed());
   const [workspace, setWorkspace] = useState<WorkspaceState>(() => loadWorkspace());
   const [view, setView] = useState<WorkspaceView>('dashboard');
-  const [activeSubjectId, setActiveSubjectId] = useState<string | null>(DIP_SUBJECT_ID);
+  const [activeSubjectId, setActiveSubjectId] = useState<string | null>(null);
   const [subjectTab, setSubjectTab] = useState<SubjectTab>('exams');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [collegeSettingsOpen, setCollegeSettingsOpen] = useState(false);
 
   const [activeSession, setActiveSession] = useState<ActiveExamSession | null>(() =>
     loadActiveSession(),
@@ -175,7 +177,11 @@ export default function App() {
     saveThemePreference(theme);
   }, [theme]);
 
-  // Persist workspace, session, history, and syncMeta locally
+  // Persist sidebar collapsed preference, workspace, session, history, and syncMeta locally
+  useEffect(() => {
+    saveSidebarCollapsed(sidebarCollapsed);
+  }, [sidebarCollapsed]);
+
   useEffect(() => {
     saveWorkspace(workspace);
   }, [workspace]);
@@ -222,24 +228,21 @@ export default function App() {
             uid: user.uid,
             displayName: user.displayName ?? 'Student',
             photoURL: user.photoURL ?? undefined,
-            shareScoresOnLeaderboard: true,
+            activeSemesterId: localWs.activeSemesterId,
+            collegeConfig: localWs.collegeConfig,
             updatedAt: new Date().toISOString(),
           });
         }
 
         if (!snapshot.exists) {
-          // Brand-new cloud account — present GitHub-push-style review so user confirms uploading local data
           const emptyWs: WorkspaceState = {
             schemaVersion: 2,
+            collegeConfig: createDefaultCollegeConfig('1970-01-01T00:00:00.000Z'),
             grades: [],
             semesters: [],
             subjects: [],
             customQuestions: [],
-            questionOverrides: {},
-            deletedBuiltInQuestionIds: [],
             customExams: [],
-            examOverrides: {},
-            deletedBuiltInExamIds: [],
           };
           const diff = computeSyncDiff(localWs, localHist, emptyWs, []);
           if (hasSyncChanges(diff)) {
@@ -318,7 +321,6 @@ export default function App() {
         {
           displayName: profile.displayName,
           photoURL: profile.photoURL,
-          shareScoresOnLeaderboard: profile.shareScoresOnLeaderboard,
         },
         workspace,
         history,
@@ -352,38 +354,6 @@ export default function App() {
     computeAutoSyncDigest,
   ]);
 
-  // Optional ?autostart=1 deep-link straight into DIP Chapter 2 Practice Mode
-  useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('autostart') === '1') {
-        const ch2 = CHAPTER_EXAMS[0];
-        if (ch2) {
-          setActiveSession({
-            examId: ch2.id,
-            subjectId: DIP_SUBJECT_ID,
-            subjectName: 'Digital Image Processing',
-            examTitle: ch2.title,
-            examKind: 'chapter',
-            chapter: ch2.chapter,
-            mode: 'practice',
-            mindFilter: 'all',
-            questionIds: ch2.questionIds,
-            answers: {},
-            flaggedIds: [],
-            currentIndex: 0,
-            startedAt: new Date().toISOString(),
-            elapsedSeconds: 0,
-            timeLimitSeconds: null,
-          });
-          setView('runner');
-        }
-      }
-    } catch {
-      // Ignore query parse failures
-    }
-  }, []);
-
   const questionMap = useMemo(() => getAllQuestionsMap(workspace), [workspace]);
 
   const semesterOptions = useMemo(() => {
@@ -413,6 +383,27 @@ export default function App() {
       navigateTo('subject');
     },
     [navigateTo],
+  );
+
+  const triggerQuickAddSubject = useCallback(
+    (preferredSemesterId?: string) => {
+      if (preferredSemesterId) {
+        setSubjectModal({ mode: 'create', semesterId: preferredSemesterId });
+        return;
+      }
+      const activeSem = resolveActiveSemester(workspace);
+      if (activeSem) {
+        setSubjectModal({ mode: 'create', semesterId: activeSem.id });
+        return;
+      }
+      const firstGrade = getSortedGrades(workspace)[0];
+      if (firstGrade) {
+        setTextModal({ kind: 'add-semester', gradeId: firstGrade.id });
+        return;
+      }
+      setTextModal({ kind: 'add-grade' });
+    },
+    [workspace],
   );
 
   const handleSignIn = useCallback(async () => {
@@ -457,7 +448,6 @@ export default function App() {
           uid: firebaseUser.uid,
           displayName: firebaseUser.displayName ?? 'Student',
           photoURL: firebaseUser.photoURL ?? undefined,
-          shareScoresOnLeaderboard: true,
           updatedAt: new Date().toISOString(),
         };
 
@@ -466,7 +456,6 @@ export default function App() {
           {
             displayName: activeProfile.displayName,
             photoURL: activeProfile.photoURL,
-            shareScoresOnLeaderboard: activeProfile.shareScoresOnLeaderboard,
           },
           resolved.workspace,
           resolved.history,
@@ -479,18 +468,15 @@ export default function App() {
         }
         lastSyncedDigestRef.current = computeAutoSyncDigest(resolved.workspace, resolved.history);
 
-        if (activeProfile.shareScoresOnLeaderboard && resolved.history.length > 0) {
-          await publishUserLeaderboardSummaries(
-            firebaseUser.uid,
-            activeProfile.displayName,
-            activeProfile.photoURL,
-            resolved.history,
-          );
-        }
-
         setWorkspace(resolved.workspace);
         setHistory(resolved.history);
-        setProfile({ ...activeProfile, lastSyncedAt: syncedAt, updatedAt: syncedAt });
+        setProfile({
+          ...activeProfile,
+          activeSemesterId: resolved.workspace.activeSemesterId,
+          collegeConfig: resolved.workspace.collegeConfig,
+          lastSyncedAt: syncedAt,
+          updatedAt: syncedAt,
+        });
         setSyncMeta({ lastSyncedAt: syncedAt, lastSyncedUid: firebaseUser.uid });
         setPendingDiffReport(null);
         setPendingCloudSnapshot(null);
@@ -512,46 +498,31 @@ export default function App() {
     [firebaseUser, pendingCloudSnapshot, workspace, history, profile, computeAutoSyncDigest],
   );
 
-  const handleToggleLeaderboardSharing = useCallback(
-    async (nextValue: boolean) => {
-      if (!firebaseUser) return;
-      try {
-        const base: UserProfile = profile ?? {
-          uid: firebaseUser.uid,
-          displayName: firebaseUser.displayName ?? 'Student',
-          photoURL: firebaseUser.photoURL ?? undefined,
-          shareScoresOnLeaderboard: nextValue,
-          updatedAt: new Date().toISOString(),
-        };
-        const updated = await saveUserProfile(firebaseUser.uid, {
-          displayName: base.displayName,
-          photoURL: base.photoURL,
-          shareScoresOnLeaderboard: nextValue,
-          deletedBuiltInExamIds: workspace.deletedBuiltInExamIds,
-          deletedBuiltInQuestionIds: workspace.deletedBuiltInQuestionIds,
-          lastSyncedAt: syncMeta.lastSyncedAt,
-        });
-        setProfile(updated);
-        if (!nextValue) {
-          await removeUserLeaderboardEntries(firebaseUser.uid);
-        } else if (history.length > 0) {
-          await publishUserLeaderboardSummaries(
-            firebaseUser.uid,
-            updated.displayName,
-            updated.photoURL,
-            history,
-          );
-        }
-      } catch (error) {
-        setSyncNotice({
-          tone: 'error',
-          message: formatSyncError(error),
-          showDiagnosticsLink: true,
-        });
-      }
+  const handleSaveCollegeConfig = useCallback(
+    (nextConfig: CollegeGradingConfig, applyToUngraded: boolean) => {
+      setWorkspace((ws) =>
+        updateCollegeConfig(ws, nextConfig, { applyToUngradedSubjects: applyToUngraded }),
+      );
     },
-    [firebaseUser, profile, workspace, history, syncMeta.lastSyncedAt],
+    [],
   );
+
+  const handleUpdateSubjectGradeConfig = useCallback(
+    (
+      subjectId: string,
+      updater: (prev: SubjectGradeConfig, subject: Subject) => {
+        gradeConfig: SubjectGradeConfig;
+        creditHours?: number;
+      },
+    ) => {
+      setWorkspace((ws) => updateSubjectGradeConfig(ws, subjectId, updater));
+    },
+    [],
+  );
+
+  const handleResetSubjectGradeToCollege = useCallback((subjectId: string) => {
+    setWorkspace((ws) => resetSubjectGradeToCollege(ws, subjectId));
+  }, []);
 
   const handleStartExam = useCallback(
     (exam: ExamDefinition, opts: { mode: ExamMode; mindFilter: MindFilter; shuffle: boolean }) => {
@@ -563,14 +534,14 @@ export default function App() {
         seed,
         questionMap,
       );
-      const subId = exam.subjectId ?? activeSubjectId ?? DIP_SUBJECT_ID;
+      const subId = exam.subjectId ?? activeSubjectId ?? '';
       const subName =
-        workspace.subjects.find((s) => s.id === subId)?.name ?? 'Digital Image Processing';
+        workspace.subjects.find((s) => s.id === subId)?.name ?? 'Subject';
 
       setSelectedSetupExam(null);
       setActiveSession({
         examId: exam.id,
-        subjectId: subId,
+        subjectId: subId || undefined,
         subjectName: subName,
         examTitle: exam.title,
         examKind: exam.kind,
@@ -597,8 +568,8 @@ export default function App() {
       const record: ExamAttemptRecord = {
         id: `att-${Date.now()}`,
         examId: finalSession.examId,
-        subjectId: finalSession.subjectId ?? DIP_SUBJECT_ID,
-        subjectName: finalSession.subjectName ?? 'Digital Image Processing',
+        subjectId: finalSession.subjectId,
+        subjectName: finalSession.subjectName ?? 'Subject',
         examTitle: finalSession.examTitle,
         examKind: finalSession.examKind,
         chapter: finalSession.chapter,
@@ -623,27 +594,18 @@ export default function App() {
         void recordAttemptInCloud(firebaseUser.uid, record).catch(() => {
           syncedHistoryIdsRef.current.delete(record.id);
         });
-        const shareOn = profile?.shareScoresOnLeaderboard ?? true;
-        if (shareOn) {
-          void publishUserLeaderboardSummaries(
-            firebaseUser.uid,
-            profile?.displayName ?? firebaseUser.displayName ?? 'Student',
-            profile?.photoURL ?? firebaseUser.photoURL ?? undefined,
-            nextHistory,
-          ).catch(() => {});
-        }
       }
     },
-    [navigateTo, questionMap, history, firebaseUser, profile],
+    [navigateTo, questionMap, history, firebaseUser],
   );
 
   const handleRetakeMissed = useCallback(
     (missedIds: string[], title: string) => {
       if (missedIds.length === 0) return;
-      const subId = viewedAttempt?.subjectId ?? activeSubjectId ?? DIP_SUBJECT_ID;
+      const subId = viewedAttempt?.subjectId ?? activeSubjectId ?? undefined;
       const subName =
         viewedAttempt?.subjectName ??
-        workspace.subjects.find((s) => s.id === subId)?.name ??
+        (subId ? workspace.subjects.find((s) => s.id === subId)?.name : undefined) ??
         'IT Exam Studio';
       setActiveSession({
         examId: `missed-${Date.now()}`,
@@ -667,12 +629,11 @@ export default function App() {
   );
 
   const breadcrumbText = useMemo(() => {
-    if (view === 'dashboard') return 'Overview';
+    if (view === 'dashboard') return 'Grade Status';
     if (view === 'history') return 'Attempt History';
-    if (view === 'leaderboard') return 'Leaderboard';
-    if (view === 'pool') return 'Global Pool';
     if (view === 'settings') return 'Settings';
-    if (view === 'runner' && activeSession) return `${activeSession.subjectName ?? 'Exam'} / ${activeSession.examTitle}`;
+    if (view === 'runner' && activeSession)
+      return `${activeSession.subjectName ?? 'Exam'} / ${activeSession.examTitle}`;
     if (view === 'results' && viewedAttempt) return `Results / ${viewedAttempt.examTitle}`;
     if (view === 'subject' && activeSubject) {
       const p = getSubjectPath(workspace, activeSubject.id);
@@ -681,6 +642,17 @@ export default function App() {
     return 'IT Exam Studio';
   }, [view, activeSession, viewedAttempt, activeSubject, workspace]);
 
+  const ungradedSubjectCount = useMemo(
+    () => workspace.subjects.filter((s) => !hasAnySubjectScore(s.gradeConfig)).length,
+    [workspace.subjects],
+  );
+
+  const collegeSummaryText = useMemo(() => {
+    const cwSum = workspace.collegeConfig.courseworkItems.reduce((s, it) => s + it.maxScore, 0);
+    const total = workspace.collegeConfig.finalExamMax + cwSum;
+    return `Default scale: ${total} pts (${workspace.collegeConfig.finalExamLabel} ${workspace.collegeConfig.finalExamMax} + Coursework ${cwSum})`;
+  }, [workspace.collegeConfig]);
+
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <WorkspaceSidebar
@@ -688,13 +660,17 @@ export default function App() {
         activeView={view}
         activeSubjectId={activeSubjectId}
         theme={theme}
+        collapsed={sidebarCollapsed}
         mobileOpen={mobileMenuOpen}
         authUser={authUserSummary}
+        onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
         onSignIn={() => void handleSignIn()}
         onCloseMobile={() => setMobileMenuOpen(false)}
         onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
         onSelectView={navigateTo}
         onSelectSubject={(id) => openSubject(id, 'exams')}
+        onSetActiveSemester={(semId) => setWorkspace((ws) => setActiveSemester(ws, semId))}
+        onQuickAddSubject={() => triggerQuickAddSubject()}
         onAddGrade={() => setTextModal({ kind: 'add-grade' })}
         onRenameGrade={(grade) => setTextModal({ kind: 'rename-grade', grade })}
         onReorderGrade={(gradeId, dir) => setWorkspace((ws) => moveGradeOrder(ws, gradeId, dir))}
@@ -760,17 +736,7 @@ export default function App() {
             ) : (
               <button
                 type="button"
-                onClick={() => {
-                  const defaultSemId =
-                    semesterOptions[semesterOptions.length - 1]?.value ??
-                    semesterOptions[0]?.value ??
-                    '';
-                  if (!defaultSemId) {
-                    setTextModal({ kind: 'add-grade' });
-                    return;
-                  }
-                  setSubjectModal({ mode: 'create', semesterId: defaultSemId });
-                }}
+                onClick={() => triggerQuickAddSubject()}
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -829,20 +795,16 @@ export default function App() {
           {view === 'dashboard' && (
             <DashboardView
               workspace={workspace}
-              history={history}
               activeSession={activeSession}
-              onOpenSubject={(id) => openSubject(id, 'exams')}
-              onAddSubject={(semId) => {
-                const target = semId ?? semesterOptions[0]?.value ?? '';
-                if (!target) {
-                  setTextModal({ kind: 'add-grade' });
-                  return;
-                }
-                setSubjectModal({ mode: 'create', semesterId: target });
-              }}
+              onSelectActiveSemester={(semId) => setWorkspace((ws) => setActiveSemester(ws, semId))}
+              onOpenCollegeSettings={() => setCollegeSettingsOpen(true)}
+              onOpenSubject={(id, tab) => openSubject(id, tab ?? 'exams')}
+              onAddGrade={() => setTextModal({ kind: 'add-grade' })}
+              onAddSemester={(gradeId) => setTextModal({ kind: 'add-semester', gradeId })}
+              onAddSubject={(semId) => triggerQuickAddSubject(semId)}
               onResumeSession={() => navigateTo('runner')}
-              onOpenPool={() => navigateTo('pool')}
-              onOpenSettings={() => navigateTo('settings')}
+              onUpdateSubjectGradeConfig={handleUpdateSubjectGradeConfig}
+              onResetSubjectGradeToCollege={handleResetSubjectGradeToCollege}
             />
           )}
 
@@ -852,8 +814,6 @@ export default function App() {
               subject={activeSubject}
               activeTab={subjectTab}
               history={history}
-              currentUser={authUserSummary}
-              onRequestSignIn={() => void handleSignIn()}
               onTabChange={setSubjectTab}
               onSelectExam={setSelectedSetupExam}
               onEditSubject={(sub) => setSubjectModal({ mode: 'edit', subject: sub })}
@@ -873,6 +833,8 @@ export default function App() {
                 )
               }
               onDeleteExam={(examId) => setWorkspace((ws) => deleteExam(ws, examId))}
+              onUpdateSubjectGradeConfig={handleUpdateSubjectGradeConfig}
+              onResetSubjectGradeToCollege={handleResetSubjectGradeToCollege}
             />
           )}
 
@@ -889,35 +851,12 @@ export default function App() {
             />
           )}
 
-          {view === 'leaderboard' && (
-            <LeaderboardView
-              currentUid={firebaseUser?.uid}
-              shareScoresEnabled={profile?.shareScoresOnLeaderboard ?? true}
-              onOpenSettings={() => navigateTo('settings')}
-            />
-          )}
-
-          {view === 'pool' && (
-            <GlobalPoolView
-              workspace={workspace}
-              currentUser={authUserSummary}
-              onRequestSignIn={() => void handleSignIn()}
-              onOpenSettings={() => navigateTo('settings')}
-              onCopyFromPool={(item: GlobalPoolItem, questions: Question[], target) => {
-                const res = cloneGlobalPoolToWorkspace(workspace, item, questions, target);
-                setWorkspace(res.ws);
-                openSubject(res.subjectId, 'exams');
-              }}
-            />
-          )}
-
           {view === 'settings' && (
             <SettingsView
               workspace={workspace}
               history={history}
               theme={theme}
               authUser={authUserSummary}
-              profile={profile}
               lastSyncedAt={syncMeta.lastSyncedAt}
               isSyncing={isSyncing}
               diagnostics={firebaseDiagnostics}
@@ -927,7 +866,7 @@ export default function App() {
               onCheckSync={() => {
                 if (firebaseUser) void checkCloudSync(firebaseUser, workspace, history);
               }}
-              onToggleLeaderboardSharing={handleToggleLeaderboardSharing}
+              onSaveCollegeConfig={handleSaveCollegeConfig}
               onApplyBackup={(envelope: WorkspaceBackupEnvelope, mode) => {
                 const applied = applyBackup(workspace, history, envelope, mode);
                 setWorkspace(applied.workspace);
@@ -937,7 +876,6 @@ export default function App() {
                   setView('dashboard');
                 }
               }}
-              onResetDipSeed={() => setWorkspace((ws) => resetAllBuiltInSeeds(ws))}
             />
           )}
 
@@ -957,7 +895,10 @@ export default function App() {
               questionMap={questionMap}
               onRetakeMissed={handleRetakeMissed}
               onBackToOverview={() => {
-                if (viewedAttempt.subjectId && workspace.subjects.some((s) => s.id === viewedAttempt.subjectId)) {
+                if (
+                  viewedAttempt.subjectId &&
+                  workspace.subjects.some((s) => s.id === viewedAttempt.subjectId)
+                ) {
                   openSubject(viewedAttempt.subjectId, 'exams');
                 } else {
                   navigateTo('dashboard');
@@ -969,6 +910,15 @@ export default function App() {
       </div>
 
       {/* Modals */}
+      {collegeSettingsOpen && (
+        <CollegeSettingsModal
+          collegeConfig={workspace.collegeConfig}
+          ungradedSubjectCount={ungradedSubjectCount}
+          onClose={() => setCollegeSettingsOpen(false)}
+          onSave={handleSaveCollegeConfig}
+        />
+      )}
+
       {selectedSetupExam && (
         <ExamSetupModal
           exam={selectedSetupExam}
@@ -1010,7 +960,7 @@ export default function App() {
               : ''
           }
           placeholder={
-            textModal.kind.includes('grade') ? 'e.g., 5th Grade / Masters' : 'e.g., Summer Term'
+            textModal.kind.includes('grade') ? 'e.g., Grade 4 / Senior Year' : 'e.g., Semester 1'
           }
           submitLabel={textModal.kind.startsWith('add') ? 'Create' : 'Save'}
           onCancel={() => setTextModal(null)}
@@ -1041,17 +991,24 @@ export default function App() {
           initialName={subjectModal.mode === 'edit' ? subjectModal.subject.name : ''}
           initialCode={subjectModal.mode === 'edit' ? subjectModal.subject.code : ''}
           initialDescription={subjectModal.mode === 'edit' ? subjectModal.subject.description : ''}
+          initialCreditHours={
+            subjectModal.mode === 'edit'
+              ? subjectModal.subject.creditHours
+              : workspace.collegeConfig.defaultCreditHours
+          }
+          collegeSummaryText={collegeSummaryText}
           onCancel={() => setSubjectModal(null)}
           onSave={(data) => {
             if (subjectModal.mode === 'create') {
               const res = addSubject(workspace, data);
               setWorkspace(res.ws);
-              openSubject(res.subject.id, 'exams');
+              openSubject(res.subject.id, 'grades');
             } else {
               let next = updateSubject(workspace, subjectModal.subject.id, {
                 name: data.name,
                 code: data.code,
                 description: data.description,
+                creditHours: data.creditHours,
               });
               if (data.semesterId !== subjectModal.subject.semesterId) {
                 next = moveSubject(next, subjectModal.subject.id, data.semesterId);
@@ -1082,7 +1039,7 @@ export default function App() {
       {moveSubState && (
         <MoveItemModal
           title={`Move "${moveSubState.subject.name}"`}
-          description="All exams and questions move cleanly with this subject."
+          description="All grades, exams, and questions move cleanly with this subject."
           primaryLabel="Target Grade / Semester"
           primaryOptions={semesterOptions}
           primaryValue={moveSubState.targetSemesterId}
@@ -1152,11 +1109,7 @@ export default function App() {
         return (
           <ConfirmModal
             title={`Delete "${confirmDelete.subject.name}"?`}
-            description={
-              confirmDelete.subject.isBuiltInDip || confirmDelete.subject.id === NW_SUBJECT_ID
-                ? 'You can restore built-in courses and their default exams later from Settings.'
-                : 'This removes the subject and all exams and questions inside it.'
-            }
+            description="This removes the subject, its grade records, and all exams and questions inside it."
             details={[
               `${impact.examCount} exam(s)`,
               `${impact.questionCount} question(s)`,

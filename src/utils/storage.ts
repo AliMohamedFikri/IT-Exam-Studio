@@ -1,16 +1,16 @@
-import { ActiveExamSession, ExamAttemptRecord, Question, SyncMeta, WorkspaceState } from '../types/exam';
+import { ActiveExamSession, ExamAttemptRecord, SyncMeta, WorkspaceState } from '../types/exam';
 import {
   createInitialWorkspace,
-  ensureNetworkWirelessSeed,
-  migrateLegacyHistory,
+  normalizeAttemptHistory,
+  normalizeWorkspaceState,
 } from './workspaceStore';
 
 const WORKSPACE_KEY = 'it-exam-studio:workspace:v1';
-const NW_SEED_FLAG_KEY = 'it-exam-studio:seed:nw-v1';
 const SESSION_KEY = 'dip-exam-studio:active-session:v1';
 const HISTORY_KEY = 'dip-exam-studio:history:v1';
 const THEME_KEY = 'dip-exam-studio:theme:v1';
 const SYNC_META_KEY = 'it-exam-studio:sync-meta:v1';
+const SIDEBAR_COLLAPSED_KEY = 'it-exam-studio:sidebar-collapsed:v1';
 
 function canUseStorage(): boolean {
   try {
@@ -25,7 +25,6 @@ export function loadWorkspace(): WorkspaceState {
   try {
     const raw = window.localStorage.getItem(WORKSPACE_KEY);
     if (!raw) {
-      window.localStorage.setItem(NW_SEED_FLAG_KEY, '1');
       return createInitialWorkspace();
     }
     const parsed = JSON.parse(raw) as Partial<WorkspaceState>;
@@ -35,46 +34,9 @@ export function loadWorkspace(): WorkspaceState {
       !Array.isArray(parsed.semesters) ||
       !Array.isArray(parsed.subjects)
     ) {
-      window.localStorage.setItem(NW_SEED_FLAG_KEY, '1');
       return createInitialWorkspace();
     }
-    // Migrate v1 workspaces seamlessly by stripping any legacy folders/notes/folderId fields
-    const cleanQuestions = Array.isArray(parsed.customQuestions)
-      ? parsed.customQuestions.map(({ folderId: _f, ...q }: Question & { folderId?: string }) => q)
-      : [];
-    const hydrated: WorkspaceState = {
-      schemaVersion: 2,
-      grades: parsed.grades,
-      semesters: parsed.semesters,
-      subjects: parsed.subjects,
-      customQuestions: cleanQuestions,
-      questionOverrides:
-        parsed.questionOverrides && typeof parsed.questionOverrides === 'object'
-          ? parsed.questionOverrides
-          : {},
-      deletedBuiltInQuestionIds: Array.isArray(parsed.deletedBuiltInQuestionIds)
-        ? parsed.deletedBuiltInQuestionIds
-        : [],
-      customExams: Array.isArray(parsed.customExams) ? parsed.customExams : [],
-      examOverrides:
-        parsed.examOverrides && typeof parsed.examOverrides === 'object'
-          ? parsed.examOverrides
-          : {},
-      deletedBuiltInExamIds: Array.isArray(parsed.deletedBuiltInExamIds)
-        ? parsed.deletedBuiltInExamIds
-        : [],
-    };
-
-    if (!window.localStorage.getItem(NW_SEED_FLAG_KEY)) {
-      const seeded = ensureNetworkWirelessSeed(hydrated);
-      window.localStorage.setItem(NW_SEED_FLAG_KEY, '1');
-      if (seeded.added) {
-        saveWorkspace(seeded.ws);
-        return seeded.ws;
-      }
-    }
-
-    return hydrated;
+    return normalizeWorkspaceState(parsed);
   } catch {
     return createInitialWorkspace();
   }
@@ -86,6 +48,27 @@ export function saveWorkspace(workspace: WorkspaceState): void {
     window.localStorage.setItem(WORKSPACE_KEY, JSON.stringify(workspace));
   } catch {
     // Ignore storage quota errors gracefully
+  }
+}
+
+export function loadSidebarCollapsed(): boolean {
+  if (!canUseStorage()) return true;
+  try {
+    const saved = window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
+    if (saved === '0') return false;
+    if (saved === '1') return true;
+  } catch {
+    // Ignore
+  }
+  return true;
+}
+
+export function saveSidebarCollapsed(collapsed: boolean): void {
+  if (!canUseStorage()) return;
+  try {
+    window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? '1' : '0');
+  } catch {
+    // Ignore
   }
 }
 
@@ -123,7 +106,7 @@ export function loadAttemptHistory(): ExamAttemptRecord[] {
     const raw = window.localStorage.getItem(HISTORY_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? migrateLegacyHistory(parsed) : [];
+    return Array.isArray(parsed) ? normalizeAttemptHistory(parsed) : [];
   } catch {
     return [];
   }

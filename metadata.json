@@ -1,6 +1,6 @@
 {
-  "name": "DIP Exam Studio",
-  "description": "Interactive Digital Image Processing exam platform with 7 chapter exams (Ch 2, 3, 4, 5, 6, 8, 10) and 3 full 90-question final module exams balancing Doctor-Mind and Non-Doctor question styles.",
+  "name": "IT Exam Studio",
+  "description": "Personal academic GPA & Grade Status tracker paired with a multi-subject exam studio, AI Copy prompt builder, Smart Paste importer, and private Firebase Cloud Sync.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }

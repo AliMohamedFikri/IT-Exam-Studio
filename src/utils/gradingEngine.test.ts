@@ -1,0 +1,208 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Subject } from '../types/exam';
+import {
+  DEFAULT_COURSEWORK_ITEMS,
+  computeAggregateGradeStats,
+  computeSubjectGradeStats,
+  createDefaultCollegeConfig,
+  createSubjectGradeConfigFromCollege,
+  resolveGpaForPercent,
+} from './gradingEngine';
+
+function makeSubject(overrides: Partial<Subject> = {}): Subject {
+  const college = createDefaultCollegeConfig('2026-12-28T00:00:00.000Z');
+  return {
+    id: 'sub-dip',
+    semesterId: 'sem-1',
+    name: 'Digital Image Processing',
+    code: 'CS 401',
+    description: '',
+    order: 0,
+    creditHours: college.defaultCreditHours,
+    gradeConfig: createSubjectGradeConfigFromCollege(college, '2026-12-28T00:00:00.000Z'),
+    createdAt: '2026-12-28T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+test('default College Settings enforce Final 60 + Coursework 40 (Midterm 15, Oral 10, Practical 15) = 100 pts', () => {
+  const college = createDefaultCollegeConfig('2026-12-28T00:00:00.000Z');
+  assert.equal(college.finalExamLabel, 'Final Exam');
+  assert.equal(college.finalExamMax, 60);
+  assert.equal(college.defaultCreditHours, 3);
+  assert.equal(college.passingPercent, 60);
+  assert.deepEqual(
+    DEFAULT_COURSEWORK_ITEMS.map((i) => [i.label, i.maxScore]),
+    [
+      ['Midterm Exam', 15],
+      ['Oral Exam', 10],
+      ['Practical Exam', 15],
+    ],
+  );
+  const cwSum = college.courseworkItems.reduce((sum, item) => sum + item.maxScore, 0);
+  assert.equal(cwSum, 40);
+  assert.equal(college.finalExamMax + cwSum, 100);
+});
+
+test('computes exact score, percentage, A+ letter, 4.0 GPA, and passed status for 56/60 + 14/15 + 10/10 + 15/15', () => {
+  const college = createDefaultCollegeConfig();
+  const base = createSubjectGradeConfigFromCollege(college);
+  const subject = makeSubject({
+    gradeConfig: {
+      ...base,
+      finalEarned: 56,
+      courseworkItems: base.courseworkItems.map((item) => {
+        if (item.label === 'Midterm Exam') return { ...item, earnedScore: 14 };
+        if (item.label === 'Oral Exam') return { ...item, earnedScore: 10 };
+        if (item.label === 'Practical Exam') return { ...item, earnedScore: 15 };
+        return item;
+      }),
+    },
+  });
+
+  const stats = computeSubjectGradeStats(subject, college);
+  assert.equal(stats.finalEarned, 56);
+  assert.equal(stats.finalMax, 60);
+  assert.equal(stats.courseworkEarned, 39);
+  assert.equal(stats.courseworkMax, 40);
+  assert.equal(stats.totalEarned, 95);
+  assert.equal(stats.totalMax, 100);
+  assert.equal(stats.overallPercent, 95);
+  assert.equal(stats.effectivePercent, 95);
+  assert.equal(stats.isComplete, true);
+  assert.equal(stats.letterGrade, 'A+');
+  assert.equal(stats.gpaPoints, 4.0);
+  assert.equal(stats.status, 'passed');
+});
+
+test('dynamic per-subject flow edits (add Quiz 5 + set Oral 5) recalculate cleanly without mutating collegeConfig', () => {
+  const college = createDefaultCollegeConfig();
+  const sibling = makeSubject({ id: 'sub-net', name: 'Networks' });
+
+  const dip = makeSubject({
+    gradeConfig: {
+      finalExamLabel: 'Final Exam',
+      finalMax: 60,
+      finalEarned: 56,
+      courseworkItems: [
+        { id: 'cw-midterm', label: 'Midterm Exam', maxScore: 15, earnedScore: 14 },
+        { id: 'cw-oral', label: 'Oral Exam', maxScore: 5, earnedScore: 5 },
+        { id: 'cw-practical', label: 'Practical Exam', maxScore: 15, earnedScore: 15 },
+        { id: 'cw-quiz', label: 'Quiz', maxScore: 5, earnedScore: 5 },
+      ],
+    },
+  });
+
+  const dipStats = computeSubjectGradeStats(dip, college);
+  assert.equal(dipStats.courseworkMax, 40);
+  assert.equal(dipStats.totalMax, 100);
+  assert.equal(dipStats.totalEarned, 95);
+  assert.equal(dipStats.overallPercent, 95);
+  assert.equal(dipStats.letterGrade, 'A+');
+  assert.equal(dipStats.gpaPoints, 4.0);
+
+  // College defaults and sibling subject remain untouched
+  assert.equal(college.courseworkItems.length, 3);
+  assert.equal(college.courseworkItems.find((i) => i.id === 'cw-oral')?.maxScore, 10);
+  assert.equal(sibling.gradeConfig.courseworkItems.length, 3);
+});
+
+test('partial and empty scores classify as ungraded, in-progress, or at-risk using gradedPercent', () => {
+  const college = createDefaultCollegeConfig();
+
+  const ungraded = makeSubject();
+  const ungradedStats = computeSubjectGradeStats(ungraded, college);
+  assert.equal(ungradedStats.hasAnyScore, false);
+  assert.equal(ungradedStats.isComplete, false);
+  assert.equal(ungradedStats.gpaPoints, null);
+  assert.equal(ungradedStats.letterGrade, '—');
+  assert.equal(ungradedStats.status, 'ungraded');
+
+  // Only midterm 14/15 entered -> 93.3% -> A (4.0), in-progress
+  const partialOk = makeSubject({
+    gradeConfig: {
+      ...ungraded.gradeConfig,
+      courseworkItems: ungraded.gradeConfig.courseworkItems.map((i, idx) =>
+        idx === 0 ? { ...i, earnedScore: 14 } : i,
+      ),
+    },
+  });
+  const partialOkStats = computeSubjectGradeStats(partialOk, college);
+  assert.equal(partialOkStats.hasAnyScore, true);
+  assert.equal(partialOkStats.isComplete, false);
+  assert.equal(partialOkStats.gradedMax, 15);
+  assert.equal(partialOkStats.gradedPercent, 93.3);
+  assert.equal(partialOkStats.effectivePercent, 93.3);
+  assert.equal(partialOkStats.letterGrade, 'A');
+  assert.equal(partialOkStats.gpaPoints, 4.0);
+  assert.equal(partialOkStats.status, 'in-progress');
+
+  // Only midterm 6/15 entered -> 40.0% < 60% passing -> at-risk
+  const partialRisk = makeSubject({
+    gradeConfig: {
+      ...ungraded.gradeConfig,
+      courseworkItems: ungraded.gradeConfig.courseworkItems.map((i, idx) =>
+        idx === 0 ? { ...i, earnedScore: 6 } : i,
+      ),
+    },
+  });
+  const riskStats = computeSubjectGradeStats(partialRisk, college);
+  assert.equal(riskStats.effectivePercent, 40);
+  assert.equal(riskStats.letterGrade, 'F');
+  assert.equal(riskStats.gpaPoints, 0);
+  assert.equal(riskStats.status, 'at-risk');
+});
+
+test('computeAggregateGradeStats calculates credit-weighted 4.0 GPA across heterogeneous credit hours', () => {
+  const college = createDefaultCollegeConfig();
+
+  // Subject A: 4 credit hours, 95/100 -> 4.0 GPA
+  const subA = makeSubject({
+    id: 'sub-a',
+    creditHours: 4,
+    gradeConfig: {
+      finalExamLabel: 'Final Exam',
+      finalMax: 60,
+      finalEarned: 56,
+      courseworkItems: [
+        { id: 'cw-midterm', label: 'Midterm Exam', maxScore: 15, earnedScore: 14 },
+        { id: 'cw-oral', label: 'Oral Exam', maxScore: 10, earnedScore: 10 },
+        { id: 'cw-practical', label: 'Practical Exam', maxScore: 15, earnedScore: 15 },
+      ],
+    },
+  });
+
+  // Subject B: 2 credit hours, 75/100 -> B (3.0 GPA)
+  const subB = makeSubject({
+    id: 'sub-b',
+    creditHours: 2,
+    gradeConfig: {
+      finalExamLabel: 'Final Exam',
+      finalMax: 60,
+      finalEarned: 45,
+      courseworkItems: [
+        { id: 'cw-midterm', label: 'Midterm Exam', maxScore: 15, earnedScore: 10 },
+        { id: 'cw-oral', label: 'Oral Exam', maxScore: 10, earnedScore: 8 },
+        { id: 'cw-practical', label: 'Practical Exam', maxScore: 15, earnedScore: 12 },
+      ],
+    },
+  });
+
+  // Subject C: 3 credit hours, ungraded (ignored in graded GPA denominator)
+  const subC = makeSubject({ id: 'sub-c', creditHours: 3 });
+
+  const agg = computeAggregateGradeStats([subA, subB, subC], college);
+  // Weighted GPA: (4*4.0 + 2*3.0) / (4 + 2) = 22 / 6 = 3.67
+  assert.equal(agg.subjectCount, 3);
+  assert.equal(agg.gradedCount, 2);
+  assert.equal(agg.passedCount, 2);
+  assert.equal(agg.ungradedCount, 1);
+  assert.equal(agg.totalCredits, 9);
+  assert.equal(agg.gradedCredits, 6);
+  assert.equal(agg.gpa, 3.67);
+
+  const customBand = resolveGpaForPercent(87, college.gpaScale);
+  assert.equal(customBand.letter, 'A-');
+  assert.equal(customBand.points, 3.7);
+});

@@ -1,4 +1,12 @@
-import { ExamAttemptRecord } from '../types/exam';
+import {
+  CollegeGradingConfig,
+  ExamAttemptRecord,
+  SubjectGradeConfig,
+} from '../types/exam';
+import {
+  normalizeCollegeConfig,
+  normalizeSubjectGradeConfig,
+} from './gradingEngine';
 import { makeId } from './workspaceStore';
 
 export function safeCloudId(raw: string, prefix: string): string {
@@ -48,14 +56,59 @@ export function boundedOptionalInt(value: unknown, min: number, max: number): nu
   return rounded >= min && rounded <= max ? rounded : undefined;
 }
 
+export function sanitizeCollegeConfig(
+  cfg: Partial<CollegeGradingConfig> | undefined,
+  fallbackNow: string = isoNow(),
+): CollegeGradingConfig {
+  const normalized = normalizeCollegeConfig(cfg, fallbackNow);
+  return compactObject({
+    finalExamLabel: normalized.finalExamLabel.slice(0, 80),
+    finalExamMax: normalized.finalExamMax,
+    defaultCreditHours: normalized.defaultCreditHours,
+    passingPercent: normalized.passingPercent,
+    courseworkItems: normalized.courseworkItems.slice(0, 20).map((item, idx) => ({
+      id: safeCloudId(item.id || `cw-${idx + 1}`, 'cw'),
+      label: item.label.slice(0, 80) || `Item ${idx + 1}`,
+      maxScore: item.maxScore,
+    })),
+    gpaScale: normalized.gpaScale.slice(0, 20).map((band) => ({
+      letter: band.letter.slice(0, 8) || 'F',
+      minPercent: band.minPercent,
+      points: band.points,
+    })),
+    updatedAt: validIso(normalized.updatedAt, fallbackNow),
+  });
+}
+
+export function sanitizeSubjectGradeConfig(
+  gradeConfig: Partial<SubjectGradeConfig> | undefined,
+  fallbackCollege: CollegeGradingConfig,
+  fallbackNow: string = isoNow(),
+): SubjectGradeConfig {
+  const normalized = normalizeSubjectGradeConfig(gradeConfig, fallbackCollege);
+  return compactObject({
+    finalExamLabel: normalized.finalExamLabel.slice(0, 80) || 'Final Exam',
+    finalMax: normalized.finalMax,
+    finalEarned: normalized.finalEarned,
+    courseworkItems: normalized.courseworkItems.slice(0, 30).map((item, idx) =>
+      compactObject({
+        id: safeCloudId(item.id || `cw-${idx + 1}`, 'cw'),
+        label: item.label.slice(0, 80) || `Item ${idx + 1}`,
+        maxScore: item.maxScore,
+        earnedScore: item.earnedScore,
+      }),
+    ),
+    updatedAt: validIso(normalized.updatedAt, fallbackNow),
+  });
+}
+
 export function buildCloudProfilePayload(
   uid: string,
   profile: {
     displayName: string;
     photoURL?: string;
-    shareScoresOnLeaderboard: boolean;
-    deletedBuiltInExamIds?: string[];
-    deletedBuiltInQuestionIds?: string[];
+    activeSemesterId?: string;
+    collegeConfig?: CollegeGradingConfig;
     lastSyncedAt?: string;
   },
   updatedAt: string = isoNow(),
@@ -65,9 +118,10 @@ export function buildCloudProfilePayload(
     uid,
     displayName: (profile.displayName ?? '').trim().slice(0, 120) || 'Student',
     photoURL: profile.photoURL ? profile.photoURL.trim().slice(0, 500) || undefined : undefined,
-    shareScoresOnLeaderboard: Boolean(profile.shareScoresOnLeaderboard),
-    deletedBuiltInExamIds: boundedStringList(profile.deletedBuiltInExamIds, 50),
-    deletedBuiltInQuestionIds: boundedStringList(profile.deletedBuiltInQuestionIds, 500),
+    activeSemesterId: profile.activeSemesterId ? safeCloudId(profile.activeSemesterId, 'sem') : undefined,
+    collegeConfig: profile.collegeConfig
+      ? sanitizeCollegeConfig(profile.collegeConfig, safeUpdatedAt)
+      : undefined,
     lastSyncedAt: profile.lastSyncedAt ? validIso(profile.lastSyncedAt, safeUpdatedAt) : undefined,
     updatedAt: safeUpdatedAt,
   });

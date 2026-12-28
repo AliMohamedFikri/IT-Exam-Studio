@@ -6,19 +6,20 @@ import {
   ChevronDown,
   ChevronRight,
   FolderPlus,
-  Globe,
   History,
   LayoutDashboard,
   LogIn,
   Moon,
   MoreHorizontal,
   MoveRight,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Plus,
   Settings,
+  Star,
   Sun,
   Trash2,
-  Trophy,
   X,
 } from 'lucide-react';
 import { Grade, Semester, Subject, WorkspaceState, WorkspaceView } from '../types/exam';
@@ -27,6 +28,7 @@ import {
   getSortedGrades,
   getSubjectExams,
   getSubjectsBySemester,
+  resolveActiveSemester,
 } from '../utils/workspaceStore';
 
 interface WorkspaceSidebarProps {
@@ -34,13 +36,17 @@ interface WorkspaceSidebarProps {
   activeView: WorkspaceView;
   activeSubjectId: string | null;
   theme: 'light' | 'dark';
+  collapsed: boolean;
   mobileOpen: boolean;
   authUser: { uid: string; displayName: string; photoURL?: string } | null;
+  onToggleCollapse: () => void;
   onSignIn: () => void;
   onCloseMobile: () => void;
   onToggleTheme: () => void;
   onSelectView: (view: WorkspaceView) => void;
   onSelectSubject: (subjectId: string) => void;
+  onSetActiveSemester: (semesterId: string) => void;
+  onQuickAddSubject: () => void;
   onAddGrade: () => void;
   onRenameGrade: (grade: Grade) => void;
   onReorderGrade: (gradeId: string, dir: 'up' | 'down') => void;
@@ -61,13 +67,17 @@ export function WorkspaceSidebar({
   activeView,
   activeSubjectId,
   theme,
+  collapsed,
   mobileOpen,
   authUser,
+  onToggleCollapse,
   onSignIn,
   onCloseMobile,
   onToggleTheme,
   onSelectView,
   onSelectSubject,
+  onSetActiveSemester,
+  onQuickAddSubject,
   onAddGrade,
   onRenameGrade,
   onReorderGrade,
@@ -82,15 +92,33 @@ export function WorkspaceSidebar({
   onReorderSubject,
   onDeleteSubject,
 }: WorkspaceSidebarProps) {
-  const [expandedGrades, setExpandedGrades] = useState<Set<string>>(
-    () => new Set(['grade-4']),
-  );
-  const [expandedSemesters, setExpandedSemesters] = useState<Set<string>>(
-    () => new Set(['sem-4-1']),
-  );
+  const activeSemester = resolveActiveSemester(workspace);
+
+  const [expandedGrades, setExpandedGrades] = useState<Set<string>>(() => {
+    const initial = new Set<string>();
+    if (activeSemester) initial.add(activeSemester.gradeId);
+    else if (workspace.grades[0]) initial.add(workspace.grades[0].id);
+    return initial;
+  });
+  const [expandedSemesters, setExpandedSemesters] = useState<Set<string>>(() => {
+    const initial = new Set<string>();
+    if (activeSemester) initial.add(activeSemester.id);
+    return initial;
+  });
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
-  // Auto-expand parent Grade & Semester whenever activeSubjectId changes
+  // Auto-expand parent Grade & Semester whenever activeSubjectId or activeSemester changes
+  useEffect(() => {
+    if (activeSemester) {
+      setExpandedSemesters((prev) =>
+        prev.has(activeSemester.id) ? prev : new Set(prev).add(activeSemester.id),
+      );
+      setExpandedGrades((prev) =>
+        prev.has(activeSemester.gradeId) ? prev : new Set(prev).add(activeSemester.gradeId),
+      );
+    }
+  }, [activeSemester]);
+
   useEffect(() => {
     if (!activeSubjectId) return;
     const sub = workspace.subjects.find((s) => s.id === activeSubjectId);
@@ -136,39 +164,153 @@ export function WorkspaceSidebar({
     onCloseMobile();
   };
 
-  const sidebarContent = (
+  const navItems = [
+    { id: 'dashboard', label: 'Grade Status', icon: LayoutDashboard },
+    { id: 'history', label: 'Attempt History', icon: History },
+    { id: 'settings', label: 'Settings', icon: Settings },
+  ] as const;
+
+  // Compact Gemini-style shrunk rail for desktop
+  const collapsedRail = (
+    <div className="flex h-full flex-col items-center justify-between bg-white py-3 text-slate-800 dark:bg-slate-950 dark:text-slate-200">
+      <div className="flex flex-col items-center gap-2">
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          aria-label="Expand side menu"
+          title="Expand side menu"
+          className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-900 dark:hover:text-slate-100"
+        >
+          <PanelLeftOpen className="h-5 w-5" aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onQuickAddSubject}
+          aria-label="New subject"
+          title="New subject"
+          className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-blue-700 text-white transition-colors hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
+        </button>
+
+        <div className="my-1 h-px w-8 bg-slate-200 dark:bg-slate-800" />
+
+        <nav aria-label="Compact workspace navigation" className="flex flex-col items-center gap-1.5">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => closeMenusAndNavigate(() => onSelectView(item.id))}
+                aria-label={item.label}
+                title={item.label}
+                aria-current={isActive ? 'page' : undefined}
+                className={`inline-flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
+                  isActive
+                    ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                <Icon className="h-4 w-4" aria-hidden="true" />
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      <div className="flex flex-col items-center gap-2">
+        <button
+          type="button"
+          onClick={onToggleTheme}
+          aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          title={theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
+          className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+        >
+          {theme === 'dark' ? (
+            <Sun className="h-4 w-4 text-amber-400" aria-hidden="true" />
+          ) : (
+            <Moon className="h-4 w-4 text-slate-600" aria-hidden="true" />
+          )}
+        </button>
+
+        {authUser ? (
+          <button
+            type="button"
+            onClick={() => closeMenusAndNavigate(() => onSelectView('settings'))}
+            aria-label={`Account: ${authUser.displayName}`}
+            title={authUser.displayName}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-100 dark:border-slate-800 dark:hover:bg-slate-900"
+          >
+            {authUser.photoURL ? (
+              <img
+                src={authUser.photoURL}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="h-6 w-6 rounded-full object-cover"
+              />
+            ) : (
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-blue-100 text-[11px] font-bold text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                {authUser.displayName.charAt(0).toUpperCase()}
+              </span>
+            )}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onSignIn}
+            aria-label="Sign in with Google"
+            title="Sign in with Google"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 text-blue-700 hover:bg-blue-50 dark:border-slate-800 dark:text-blue-400 dark:hover:bg-blue-950/40"
+          >
+            <LogIn className="h-4 w-4" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  // Full expanded sidebar content (used when desktop expanded OR mobile slide-over drawer)
+  const expandedContent = (isDesktop: boolean) => (
     <div className="flex h-full flex-col bg-white text-slate-800 dark:bg-slate-950 dark:text-slate-200">
-      {/* Brand header */}
-      <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-200 px-4 dark:border-slate-800">
+      {/* Brand header + Collapse toggle */}
+      <div className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-slate-200 px-4 dark:border-slate-800">
         <button
           type="button"
           onClick={() => closeMenusAndNavigate(() => onSelectView('dashboard'))}
-          className="font-display flex items-center gap-2 whitespace-nowrap text-base font-bold tracking-tight text-slate-900 hover:text-blue-700 dark:text-slate-100 dark:hover:text-blue-400"
+          className="font-display flex min-w-0 items-center gap-2 whitespace-nowrap text-base font-bold tracking-tight text-slate-900 hover:text-blue-700 dark:text-slate-100 dark:hover:text-blue-400"
         >
-          <BookOpen className="h-5 w-5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
-          IT Exam Studio
+          <BookOpen className="h-5 w-5 shrink-0 text-blue-700 dark:text-blue-400" aria-hidden="true" />
+          <span className="truncate">IT Exam Studio</span>
         </button>
-        <button
-          type="button"
-          onClick={onCloseMobile}
-          aria-label="Close navigation menu"
-          className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 lg:hidden dark:hover:bg-slate-800"
-        >
-          <X className="h-5 w-5" aria-hidden="true" />
-        </button>
+
+        {isDesktop ? (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label="Shrink side menu"
+            title="Shrink side menu"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+          >
+            <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label="Close navigation menu"
+            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        )}
       </div>
 
-      {/* Primary Workspace & Community Links */}
+      {/* Primary Workspace Navigation */}
       <nav aria-label="Workspace navigation" className="space-y-1 border-b border-slate-200 p-3 dark:border-slate-800">
-        {(
-          [
-            { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
-            { id: 'history', label: 'Attempt History', icon: History },
-            { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
-            { id: 'pool', label: 'Global Pool', icon: Globe },
-            { id: 'settings', label: 'Settings', icon: Settings },
-          ] as const
-        ).map((item) => {
+        {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeView === item.id;
           return (
@@ -193,8 +335,8 @@ export function WorkspaceSidebar({
       {/* Academic Tree: Grades -> Semesters -> Subjects */}
       <div className="flex-1 overflow-y-auto px-2 py-3">
         <div className="mb-2 flex items-center justify-between px-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Subjects
+          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+            Academic Tree
           </span>
           <button
             type="button"
@@ -204,319 +346,368 @@ export function WorkspaceSidebar({
             }}
             title="Add Grade"
             aria-label="Add Grade"
-            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/50"
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/50"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             Grade
           </button>
         </div>
 
-        <ul className="space-y-1">
-          {grades.map((grade, gIdx) => {
-            const isGradeOpen = expandedGrades.has(grade.id);
-            const semesters = getSemestersByGrade(workspace, grade.id);
-            const menuKey = `g-${grade.id}`;
-            return (
-              <li key={grade.id} className="relative">
-                <div className="group flex items-center rounded-lg pr-1 hover:bg-slate-100 dark:hover:bg-slate-900">
-                  <button
-                    type="button"
-                    onClick={() => toggleGrade(grade.id)}
-                    aria-expanded={isGradeOpen}
-                    className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-sm font-semibold text-slate-800 dark:text-slate-200"
-                  >
-                    {isGradeOpen ? (
-                      <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
-                    ) : (
-                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
-                    )}
-                    <span className="truncate">{grade.name}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setOpenMenuId(openMenuId === menuKey ? null : menuKey)}
-                    aria-label={`Actions for ${grade.name}`}
-                    className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-                  >
-                    <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-
-                {openMenuId === menuKey && (
-                  <div className="absolute right-2 top-8 z-40 w-44 rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+        {grades.length === 0 ? (
+          <div className="mx-2 rounded-xl border border-dashed border-slate-200 p-4 text-center dark:border-slate-800">
+            <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
+              No grades yet
+            </p>
+            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+              Create your first grade and semester to organize subjects.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setOpenMenuId(null);
+                onAddGrade();
+              }}
+              className="mt-2.5 inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Add Grade
+            </button>
+          </div>
+        ) : (
+          <ul className="space-y-1">
+            {grades.map((grade, gIdx) => {
+              const isGradeOpen = expandedGrades.has(grade.id);
+              const semesters = getSemestersByGrade(workspace, grade.id);
+              const menuKey = `g-${grade.id}`;
+              return (
+                <li key={grade.id} className="relative">
+                  <div className="group flex items-center rounded-lg pr-1 hover:bg-slate-100 dark:hover:bg-slate-900">
                     <button
                       type="button"
-                      onClick={() => {
-                        setOpenMenuId(null);
-                        setExpandedGrades((p) => new Set(p).add(grade.id));
-                        onAddSemester(grade.id);
-                      }}
-                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                      onClick={() => toggleGrade(grade.id)}
+                      aria-expanded={isGradeOpen}
+                      className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-sm font-semibold text-slate-800 dark:text-slate-200"
                     >
-                      <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" /> Add Semester
+                      {isGradeOpen ? (
+                        <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+                      )}
+                      <span className="truncate">{grade.name}</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setOpenMenuId(null);
-                        onRenameGrade(grade);
-                      }}
-                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                      onClick={() => setOpenMenuId(openMenuId === menuKey ? null : menuKey)}
+                      aria-label={`Actions for ${grade.name}`}
+                      className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                     >
-                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Rename Grade
-                    </button>
-                    {gIdx > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOpenMenuId(null);
-                          onReorderGrade(grade.id, 'up');
-                        }}
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
-                      >
-                        <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" /> Move Up
-                      </button>
-                    )}
-                    {gIdx < grades.length - 1 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOpenMenuId(null);
-                          onReorderGrade(grade.id, 'down');
-                        }}
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
-                      >
-                        <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" /> Move Down
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpenMenuId(null);
-                        onDeleteGrade(grade);
-                      }}
-                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete Grade
+                      <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   </div>
-                )}
 
-                {isGradeOpen && (
-                  <ul className="mt-0.5 space-y-0.5 pl-4">
-                    {semesters.map((sem) => {
-                      const isSemOpen = expandedSemesters.has(sem.id);
-                      const subjects = getSubjectsBySemester(workspace, sem.id);
-                      const semMenuKey = `sem-${sem.id}`;
-                      return (
-                        <li key={sem.id} className="relative">
-                          <div className="group flex items-center rounded-lg pr-1 hover:bg-slate-100 dark:hover:bg-slate-900">
-                            <button
-                              type="button"
-                              onClick={() => toggleSemester(sem.id)}
-                              aria-expanded={isSemOpen}
-                              className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-xs font-medium text-slate-600 dark:text-slate-300"
-                            >
-                              {isSemOpen ? (
-                                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-                              ) : (
-                                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-                              )}
-                              <span className="truncate">{sem.name}</span>
-                              <span className="ml-auto font-mono text-[10px] text-slate-400 tabular-nums">
-                                {subjects.length}
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenMenuId(null);
-                                setExpandedSemesters((p) => new Set(p).add(sem.id));
-                                onAddSubject(sem.id);
-                              }}
-                              title={`Add subject to ${grade.name} ${sem.name}`}
-                              aria-label={`Add subject to ${grade.name} ${sem.name}`}
-                              className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-blue-700 dark:hover:bg-slate-800 dark:hover:text-blue-400"
-                            >
-                              <Plus className="h-3 w-3" aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setOpenMenuId(openMenuId === semMenuKey ? null : semMenuKey)}
-                              aria-label={`Actions for ${grade.name} ${sem.name}`}
-                              className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-                            >
-                              <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                            </button>
-                          </div>
+                  {openMenuId === menuKey && (
+                    <div className="absolute right-2 top-8 z-40 w-44 rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenuId(null);
+                          setExpandedGrades((p) => new Set(p).add(grade.id));
+                          onAddSemester(grade.id);
+                        }}
+                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" /> Add Semester
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenuId(null);
+                          onRenameGrade(grade);
+                        }}
+                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Rename Grade
+                      </button>
+                      {gIdx > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenuId(null);
+                            onReorderGrade(grade.id, 'up');
+                          }}
+                          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" /> Move Up
+                        </button>
+                      )}
+                      {gIdx < grades.length - 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenuId(null);
+                            onReorderGrade(grade.id, 'down');
+                          }}
+                          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" /> Move Down
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenuId(null);
+                          onDeleteGrade(grade);
+                        }}
+                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete Grade
+                      </button>
+                    </div>
+                  )}
 
-                          {openMenuId === semMenuKey && (
-                            <div className="absolute right-2 top-7 z-40 w-44 rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                  {isGradeOpen && (
+                    <ul className="mt-0.5 space-y-0.5 pl-4">
+                      {semesters.map((sem) => {
+                        const isSemOpen = expandedSemesters.has(sem.id);
+                        const isActiveSem = activeSemester?.id === sem.id;
+                        const subjects = getSubjectsBySemester(workspace, sem.id);
+                        const semMenuKey = `sem-${sem.id}`;
+                        return (
+                          <li key={sem.id} className="relative">
+                            <div className="group flex items-center rounded-lg pr-1 hover:bg-slate-100 dark:hover:bg-slate-900">
+                              <button
+                                type="button"
+                                onClick={() => toggleSemester(sem.id)}
+                                aria-expanded={isSemOpen}
+                                className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-xs font-medium text-slate-600 dark:text-slate-300"
+                              >
+                                {isSemOpen ? (
+                                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                                ) : (
+                                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                                )}
+                                <span className="truncate">{sem.name}</span>
+                                <span className="ml-auto font-mono text-[10px] text-slate-400 tabular-nums">
+                                  {subjects.length}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onSetActiveSemester(sem.id)}
+                                title={isActiveSem ? 'Active Semester on Home' : `Set ${sem.name} as Active Semester`}
+                                aria-label={isActiveSem ? 'Active Semester on Home' : `Set ${sem.name} as Active Semester`}
+                                className={`rounded p-1 transition-colors ${
+                                  isActiveSem
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : 'text-slate-400 hover:bg-slate-200 hover:text-amber-600 dark:hover:bg-slate-800'
+                                }`}
+                              >
+                                <Star
+                                  className={`h-3 w-3 ${isActiveSem ? 'fill-current' : ''}`}
+                                  aria-hidden="true"
+                                />
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => {
                                   setOpenMenuId(null);
+                                  setExpandedSemesters((p) => new Set(p).add(sem.id));
                                   onAddSubject(sem.id);
                                 }}
-                                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                title={`Add subject to ${grade.name} ${sem.name}`}
+                                aria-label={`Add subject to ${grade.name} ${sem.name}`}
+                                className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-blue-700 dark:hover:bg-slate-800 dark:hover:text-blue-400"
                               >
-                                <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add Subject
+                                <Plus className="h-3 w-3" aria-hidden="true" />
                               </button>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  onRenameSemester(sem);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                onClick={() => setOpenMenuId(openMenuId === semMenuKey ? null : semMenuKey)}
+                                aria-label={`Actions for ${grade.name} ${sem.name}`}
+                                className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                               >
-                                <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Rename Semester
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  onMoveSemester(sem);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
-                              >
-                                <MoveRight className="h-3.5 w-3.5" aria-hidden="true" /> Move to Grade…
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  onDeleteSemester(sem);
-                                }}
-                                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete Semester
+                                <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                               </button>
                             </div>
-                          )}
 
-                          {isSemOpen && (
-                            <ul className="mt-0.5 space-y-0.5 pl-4">
-                              {subjects.map((sub, sIdx) => {
-                                const isActiveSub =
-                                  activeView === 'subject' && activeSubjectId === sub.id;
-                                const eCount = getSubjectExams(workspace, sub.id).length;
-                                const subMenuKey = `sub-${sub.id}`;
-                                return (
-                                  <li key={sub.id} className="relative">
-                                    <div
-                                      className={`flex items-center rounded-lg pr-1 transition-colors ${
-                                        isActiveSub
-                                          ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
-                                          : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-900'
-                                      }`}
-                                    >
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          closeMenusAndNavigate(() => onSelectSubject(sub.id))
-                                        }
-                                        className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2 py-1.5 text-left text-xs font-medium"
-                                      >
-                                        <span className="truncate">{sub.name}</span>
-                                        <span className="shrink-0 font-mono text-[10px] opacity-70 tabular-nums">
-                                          {eCount}E
-                                        </span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setOpenMenuId(openMenuId === subMenuKey ? null : subMenuKey)
-                                        }
-                                        aria-label={`Actions for ${sub.name}`}
-                                        className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-                                      >
-                                        <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                                      </button>
-                                    </div>
+                            {openMenuId === semMenuKey && (
+                              <div className="absolute right-2 top-7 z-40 w-48 rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    onSetActiveSemester(sem.id);
+                                  }}
+                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                >
+                                  <Star className="h-3.5 w-3.5" aria-hidden="true" /> Set as Active Semester
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    onAddSubject(sem.id);
+                                  }}
+                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                >
+                                  <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add Subject
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    onRenameSemester(sem);
+                                  }}
+                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Rename Semester
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    onMoveSemester(sem);
+                                  }}
+                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                >
+                                  <MoveRight className="h-3.5 w-3.5" aria-hidden="true" /> Move to Grade…
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    onDeleteSemester(sem);
+                                  }}
+                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete Semester
+                                </button>
+                              </div>
+                            )}
 
-                                    {openMenuId === subMenuKey && (
-                                      <div className="absolute right-2 top-7 z-40 w-44 rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                            {isSemOpen && (
+                              <ul className="mt-0.5 space-y-0.5 pl-4">
+                                {subjects.map((sub, sIdx) => {
+                                  const isActiveSub =
+                                    activeView === 'subject' && activeSubjectId === sub.id;
+                                  const eCount = getSubjectExams(workspace, sub.id).length;
+                                  const subMenuKey = `sub-${sub.id}`;
+                                  return (
+                                    <li key={sub.id} className="relative">
+                                      <div
+                                        className={`flex items-center rounded-lg pr-1 transition-colors ${
+                                          isActiveSub
+                                            ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                                            : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-900'
+                                        }`}
+                                      >
                                         <button
                                           type="button"
-                                          onClick={() => {
-                                            setOpenMenuId(null);
-                                            onEditSubject(sub);
-                                          }}
-                                          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                          onClick={() =>
+                                            closeMenusAndNavigate(() => onSelectSubject(sub.id))
+                                          }
+                                          className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2 py-1.5 text-left text-xs font-medium"
                                         >
-                                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit Details
+                                          <span className="truncate">{sub.name}</span>
+                                          <span className="shrink-0 font-mono text-[10px] opacity-70 tabular-nums">
+                                            {eCount}E
+                                          </span>
                                         </button>
                                         <button
                                           type="button"
-                                          onClick={() => {
-                                            setOpenMenuId(null);
-                                            onMoveSubject(sub);
-                                          }}
-                                          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                          onClick={() =>
+                                            setOpenMenuId(openMenuId === subMenuKey ? null : subMenuKey)
+                                          }
+                                          aria-label={`Actions for ${sub.name}`}
+                                          className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                                         >
-                                          <MoveRight className="h-3.5 w-3.5" aria-hidden="true" /> Move to Semester…
-                                        </button>
-                                        {sIdx > 0 && (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setOpenMenuId(null);
-                                              onReorderSubject(sub.id, 'up');
-                                            }}
-                                            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
-                                          >
-                                            <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" /> Move Up
-                                          </button>
-                                        )}
-                                        {sIdx < subjects.length - 1 && (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setOpenMenuId(null);
-                                              onReorderSubject(sub.id, 'down');
-                                            }}
-                                            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
-                                          >
-                                            <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" /> Move Down
-                                          </button>
-                                        )}
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setOpenMenuId(null);
-                                            onDeleteSubject(sub);
-                                          }}
-                                          className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
-                                        >
-                                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete Subject
+                                          <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                                         </button>
                                       </div>
-                                    )}
+
+                                      {openMenuId === subMenuKey && (
+                                        <div className="absolute right-2 top-7 z-40 w-44 rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenMenuId(null);
+                                              onEditSubject(sub);
+                                            }}
+                                            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                          >
+                                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit Details
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenMenuId(null);
+                                              onMoveSubject(sub);
+                                            }}
+                                            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                          >
+                                            <MoveRight className="h-3.5 w-3.5" aria-hidden="true" /> Move to Semester…
+                                          </button>
+                                          {sIdx > 0 && (
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setOpenMenuId(null);
+                                                onReorderSubject(sub.id, 'up');
+                                              }}
+                                              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                            >
+                                              <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" /> Move Up
+                                            </button>
+                                          )}
+                                          {sIdx < subjects.length - 1 && (
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setOpenMenuId(null);
+                                                onReorderSubject(sub.id, 'down');
+                                              }}
+                                              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                            >
+                                              <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" /> Move Down
+                                            </button>
+                                          )}
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenMenuId(null);
+                                              onDeleteSubject(sub);
+                                            }}
+                                            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                                          >
+                                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete Subject
+                                          </button>
+                                        </div>
+                                      )}
+                                    </li>
+                                  );
+                                })}
+                                {subjects.length === 0 && (
+                                  <li className="px-2 py-1 text-[11px] text-slate-400 dark:text-slate-500">
+                                    No subjects yet
                                   </li>
-                                );
-                              })}
-                              {subjects.length === 0 && (
-                                <li className="px-2 py-1 text-[11px] text-slate-400 dark:text-slate-500">
-                                  No subjects yet
-                                </li>
-                              )}
-                            </ul>
-                          )}
+                                )}
+                              </ul>
+                            )}
+                          </li>
+                        );
+                      })}
+                      {semesters.length === 0 && (
+                        <li className="px-2 py-1 text-[11px] text-slate-400 dark:text-slate-500">
+                          No semesters
                         </li>
-                      );
-                    })}
-                    {semesters.length === 0 && (
-                      <li className="px-2 py-1 text-[11px] text-slate-400 dark:text-slate-500">
-                        No semesters
-                      </li>
-                    )}
-                  </ul>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                      )}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
 
       {/* Footer: Account chip + theme toggle */}
@@ -550,7 +741,7 @@ export function WorkspaceSidebar({
               onCloseMobile();
               onSignIn();
             }}
-            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+            className="flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500"
           >
             <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
             Sign in with Google
@@ -575,18 +766,30 @@ export function WorkspaceSidebar({
 
   return (
     <>
-      <aside className="hidden w-[268px] shrink-0 border-r border-slate-200 lg:sticky lg:top-0 lg:block lg:h-screen dark:border-slate-800">
-        {sidebarContent}
+      {/* Desktop Gemini-style collapsible sidebar (64px compact icon rail when collapsed, 272px when expanded) */}
+      <aside
+        aria-label="Desktop workspace navigation"
+        className={`hidden shrink-0 border-r border-slate-200 lg:sticky lg:top-0 lg:block lg:h-screen dark:border-slate-800 ${
+          collapsed ? 'w-16' : 'w-[272px]'
+        }`}
+      >
+        {collapsed ? collapsedRail : expandedContent(true)}
       </aside>
 
+      {/* Mobile slide-over drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true" aria-label="Workspace menu">
+        <div
+          className="fixed inset-0 z-50 flex lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Workspace menu"
+        >
           <div
             className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
             onClick={onCloseMobile}
           />
           <div className="relative z-10 w-[280px] max-w-[85vw] border-r border-slate-200 shadow-2xl dark:border-slate-800">
-            {sidebarContent}
+            {expandedContent(false)}
           </div>
         </div>
       )}
