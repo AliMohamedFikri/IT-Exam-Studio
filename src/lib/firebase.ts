@@ -8,12 +8,15 @@ import {
 } from 'firebase/auth';
 import { Firestore, doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import {
+  FirebaseEnvInput,
   formatFirebaseAuthError,
   formatFirestoreSyncError,
   resolveFirebaseConfigWithDiagnostics,
 } from '../utils/firebaseConfig';
 
-const resolvedFirebase = resolveFirebaseConfigWithDiagnostics(import.meta.env);
+const resolvedFirebase = resolveFirebaseConfigWithDiagnostics(
+  (import.meta.env ?? {}) as FirebaseEnvInput,
+);
 const firebaseConfig = resolvedFirebase.config;
 
 export const firebaseDiagnostics = resolvedFirebase.diagnostics;

@@ -1,4 +1,10 @@
 import { ALL_QUESTIONS, QUESTIONS_BY_ID } from '../data/chapters';
+import {
+  NW_ALL_QUESTIONS,
+  NW_CHAPTER_EXAMS,
+  NW_QUESTIONS_BY_ID,
+  NW_SUBJECT_ID,
+} from '../data/networkWireless';
 import { CHAPTER_EXAMS, FINAL_EXAMS } from './examEngine';
 import {
   ExamAttemptRecord,
@@ -13,6 +19,7 @@ import {
 } from '../types/exam';
 
 export const DIP_SUBJECT_ID = 'subject-dip';
+export { NW_SUBJECT_ID };
 export const GRADE_4_ID = 'grade-4';
 export const GRADE_4_SEM_1_ID = 'sem-4-1';
 
@@ -47,11 +54,23 @@ export function createInitialWorkspace(nowIso: string = new Date().toISOString()
     updatedAt: nowIso,
   };
 
+  const nwSubject: Subject = {
+    id: NW_SUBJECT_ID,
+    semesterId: GRADE_4_SEM_1_ID,
+    name: 'Network & Wireless',
+    code: 'IT306',
+    description:
+      '4 chapter exams (Chapters 2, 3, 4, 5) covering mobile networks, GSM, LTE/5G, and IEEE 802.11 WLAN (225 curated MCQs).',
+    order: 1,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
   return {
     schemaVersion: 2,
     grades,
     semesters,
-    subjects: [dipSubject],
+    subjects: [dipSubject, nwSubject],
     customQuestions: [],
     questionOverrides: {},
     deletedBuiltInQuestionIds: [],
@@ -90,18 +109,33 @@ export function getSubjectPath(
   return { grade, semester, subject };
 }
 
+const NW_BUILT_IN_EXAM_IDS = new Set(NW_CHAPTER_EXAMS.map((e) => e.id));
+
+export function isBuiltInSubjectId(id: string): boolean {
+  return id === DIP_SUBJECT_ID || id === NW_SUBJECT_ID;
+}
+
 export function isBuiltInQuestionId(id: string): boolean {
-  return Boolean(QUESTIONS_BY_ID[id]);
+  return Boolean(QUESTIONS_BY_ID[id] || NW_QUESTIONS_BY_ID[id]);
 }
 
 export function isBuiltInExamId(id: string): boolean {
-  return [...CHAPTER_EXAMS, ...FINAL_EXAMS].some((e) => e.id === id);
+  return [...CHAPTER_EXAMS, ...FINAL_EXAMS, ...NW_CHAPTER_EXAMS].some((e) => e.id === id);
+}
+
+function defaultSubjectIdForBuiltInQuestion(id: string): string {
+  return NW_QUESTIONS_BY_ID[id] ? NW_SUBJECT_ID : DIP_SUBJECT_ID;
+}
+
+function defaultSubjectIdForBuiltInExam(id: string): string {
+  return NW_BUILT_IN_EXAM_IDS.has(id) ? NW_SUBJECT_ID : DIP_SUBJECT_ID;
 }
 
 export function getAllQuestionsMap(ws: WorkspaceState): Record<string, Question> {
   const deleted = new Set(ws.deletedBuiltInQuestionIds);
   const map: Record<string, Question> = {};
   const dipExists = ws.subjects.some((s) => s.id === DIP_SUBJECT_ID || s.isBuiltInDip);
+  const nwExists = ws.subjects.some((s) => s.id === NW_SUBJECT_ID);
 
   if (dipExists) {
     for (const q of ALL_QUESTIONS) {
@@ -110,6 +144,16 @@ export function getAllQuestionsMap(ws: WorkspaceState): Record<string, Question>
       map[q.id] = override
         ? { ...override, subjectId: override.subjectId ?? DIP_SUBJECT_ID }
         : { ...q, subjectId: DIP_SUBJECT_ID };
+    }
+  }
+
+  if (nwExists) {
+    for (const q of NW_ALL_QUESTIONS) {
+      if (deleted.has(q.id)) continue;
+      const override = ws.questionOverrides[q.id];
+      map[q.id] = override
+        ? { ...override, subjectId: override.subjectId ?? NW_SUBJECT_ID }
+        : { ...q, subjectId: NW_SUBJECT_ID };
     }
   }
 
@@ -134,6 +178,16 @@ export function getSubjectQuestions(ws: WorkspaceState, subjectId: string): Ques
           : { ...q, subjectId },
       );
     }
+  } else if (subjectId === NW_SUBJECT_ID) {
+    for (const q of NW_ALL_QUESTIONS) {
+      if (deleted.has(q.id)) continue;
+      const override = ws.questionOverrides[q.id];
+      result.push(
+        override
+          ? { ...override, subjectId: override.subjectId ?? subjectId }
+          : { ...q, subjectId },
+      );
+    }
   }
 
   for (const q of ws.customQuestions) {
@@ -150,6 +204,18 @@ export function getSubjectExams(ws: WorkspaceState, subjectId: string): ExamDefi
 
   if (subject?.isBuiltInDip || subjectId === DIP_SUBJECT_ID) {
     for (const exam of [...CHAPTER_EXAMS, ...FINAL_EXAMS]) {
+      if (deletedExams.has(exam.id)) continue;
+      const override = ws.examOverrides?.[exam.id];
+      const merged = override ? { ...exam, ...override } : exam;
+      builtIn.push({
+        ...merged,
+        subjectId,
+        isBuiltIn: true,
+        questionIds: merged.questionIds.filter((id) => Boolean(qMap[id])),
+      });
+    }
+  } else if (subjectId === NW_SUBJECT_ID) {
+    for (const exam of NW_CHAPTER_EXAMS) {
       if (deletedExams.has(exam.id)) continue;
       const override = ws.examOverrides?.[exam.id];
       const merged = override ? { ...exam, ...override } : exam;
@@ -423,7 +489,10 @@ export function upsertQuestion(ws: WorkspaceState, question: Question): Workspac
       deletedBuiltInQuestionIds: ws.deletedBuiltInQuestionIds.filter((id) => id !== stamped.id),
       questionOverrides: {
         ...ws.questionOverrides,
-        [stamped.id]: { ...stamped, subjectId: stamped.subjectId ?? DIP_SUBJECT_ID },
+        [stamped.id]: {
+          ...stamped,
+          subjectId: stamped.subjectId ?? defaultSubjectIdForBuiltInQuestion(stamped.id),
+        },
       },
     };
   }
@@ -461,7 +530,11 @@ export function upsertExam(ws: WorkspaceState, exam: ExamDefinition): WorkspaceS
       deletedBuiltInExamIds: ws.deletedBuiltInExamIds.filter((id) => id !== stamped.id),
       examOverrides: {
         ...(ws.examOverrides ?? {}),
-        [stamped.id]: { ...stamped, isBuiltIn: true, subjectId: stamped.subjectId ?? DIP_SUBJECT_ID },
+        [stamped.id]: {
+          ...stamped,
+          isBuiltIn: true,
+          subjectId: stamped.subjectId ?? defaultSubjectIdForBuiltInExam(stamped.id),
+        },
       },
     };
   }
@@ -676,6 +749,48 @@ export function cloneGlobalPoolToWorkspace(
   return { ws: nextWs, subjectId, createdExamsCount };
 }
 
+/**
+ * Non-destructively adds Network & Wireless (IT306) into 4th Grade -> Semester 1
+ * for existing saved workspaces that predate this built-in subject.
+ */
+export function ensureNetworkWirelessSeed(
+  ws: WorkspaceState,
+  nowIso: string = new Date().toISOString(),
+): { ws: WorkspaceState; added: boolean } {
+  const alreadyPresent = ws.subjects.some(
+    (s) =>
+      s.id === NW_SUBJECT_ID ||
+      (s.name.trim().toLowerCase() === 'network & wireless' && s.code.trim().toUpperCase() === 'IT306'),
+  );
+  if (alreadyPresent) return { ws, added: false };
+
+  const seed = createInitialWorkspace(nowIso);
+  let grades = [...ws.grades];
+  let semesters = [...ws.semesters];
+
+  if (!grades.some((g) => g.id === GRADE_4_ID)) {
+    grades = [...grades, seed.grades.find((g) => g.id === GRADE_4_ID)!];
+  }
+  if (!semesters.some((s) => s.id === GRADE_4_SEM_1_ID)) {
+    semesters = [...semesters, seed.semesters.find((s) => s.id === GRADE_4_SEM_1_ID)!];
+  }
+
+  const semSubjects = ws.subjects.filter((s) => s.semesterId === GRADE_4_SEM_1_ID);
+  const nextOrder =
+    semSubjects.length > 0 ? Math.max(...semSubjects.map((s) => s.order)) + 1 : 0;
+  const nwSeed = seed.subjects.find((s) => s.id === NW_SUBJECT_ID)!;
+
+  return {
+    ws: {
+      ...ws,
+      grades: normalizeOrder(grades),
+      semesters,
+      subjects: [...ws.subjects, { ...nwSeed, order: nextOrder }],
+    },
+    added: true,
+  };
+}
+
 export function resetDipSeed(ws: WorkspaceState): WorkspaceState {
   const seed = createInitialWorkspace();
   let grades = [...ws.grades];
@@ -704,6 +819,11 @@ export function resetDipSeed(ws: WorkspaceState): WorkspaceState {
     examOverrides: {},
     deletedBuiltInExamIds: [],
   };
+}
+
+export function resetAllBuiltInSeeds(ws: WorkspaceState): WorkspaceState {
+  const withDip = resetDipSeed(ws);
+  return ensureNetworkWirelessSeed(withDip).ws;
 }
 
 // ---------- History Migration & Backup / Restore ----------

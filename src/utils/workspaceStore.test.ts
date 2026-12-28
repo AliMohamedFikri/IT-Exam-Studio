@@ -4,6 +4,7 @@ import {
   DIP_SUBJECT_ID,
   GRADE_4_ID,
   GRADE_4_SEM_1_ID,
+  NW_SUBJECT_ID,
   addGrade,
   addSemester,
   addSubject,
@@ -14,6 +15,7 @@ import {
   createInitialWorkspace,
   deleteExam,
   deleteGrade,
+  ensureNetworkWirelessSeed,
   getAllQuestionsMap,
   getExamQuestions,
   getSemestersByGrade,
@@ -25,11 +27,17 @@ import {
   moveSubject,
   parseAndValidateBackup,
   removeQuestionFromExam,
+  resetAllBuiltInSeeds,
   resetDipSeed,
   upsertExam,
   upsertExamWithQuestions,
   upsertQuestion,
 } from './workspaceStore';
+import {
+  NW_ALL_QUESTIONS,
+  NW_CHAPTER_EXAMS,
+  NW_QUESTIONS_BY_CHAPTER,
+} from '../data/networkWireless';
 import { evaluateExam } from './examEngine';
 
 test('initial workspace seeds 4 grades x 2 semesters with DIP at 4th Grade Semester 1 (exam-only v2)', () => {
@@ -325,3 +333,135 @@ test('backup import silently strips legacy v1 folders/notes/folderId and validat
   const afterDelGrade = deleteGrade(replaced.workspace, customGrade.grade.id);
   assert.equal(afterDelGrade.subjects.some((s) => s.name === 'AI Systems'), false);
 });
+
+test('Network & Wireless (IT306) seeds at Grade 4 Semester 1 with 225 validated MCQs across Ch 2-5 and 0 finals', () => {
+  const ws = createInitialWorkspace('2026-12-28T00:00:00.000Z');
+  const nwPath = getSubjectPath(ws, NW_SUBJECT_ID);
+  assert.equal(nwPath.grade?.id, GRADE_4_ID);
+  assert.equal(nwPath.grade?.name, '4th Grade');
+  assert.equal(nwPath.semester?.id, GRADE_4_SEM_1_ID);
+  assert.equal(nwPath.semester?.name, 'Semester 1');
+  assert.equal(nwPath.subject?.name, 'Network & Wireless');
+  assert.equal(nwPath.subject?.code, 'IT306');
+
+  const nwQuestions = getSubjectQuestions(ws, NW_SUBJECT_ID);
+  assert.equal(nwQuestions.length, 225);
+  assert.equal(NW_ALL_QUESTIONS.length, 225);
+  assert.equal(NW_QUESTIONS_BY_CHAPTER[2]?.length, 75);
+  assert.equal(NW_QUESTIONS_BY_CHAPTER[3]?.length, 50);
+  assert.equal(NW_QUESTIONS_BY_CHAPTER[4]?.length, 50);
+  assert.equal(NW_QUESTIONS_BY_CHAPTER[5]?.length, 50);
+  assert.equal(Object.keys(getAllQuestionsMap(ws)).length, 645);
+
+  const nwExams = getSubjectExams(ws, NW_SUBJECT_ID);
+  assert.equal(nwExams.length, 4);
+  assert.equal(nwExams.filter((e) => e.kind === 'final').length, 0);
+  assert.deepEqual(
+    nwExams.map((e) => e.id),
+    ['nw-chapter-2', 'nw-chapter-3', 'nw-chapter-4', 'nw-chapter-5'],
+  );
+  assert.equal(NW_CHAPTER_EXAMS.length, 4);
+
+  const validIds = new Set<string>();
+  const validCategories = new Set(['knowledge', 'conceptual', 'misunderstanding', 'problem-solving']);
+  for (const q of nwQuestions) {
+    assert.match(q.id, /^[a-zA-Z0-9_-]{1,128}$/);
+    assert.equal(validIds.has(q.id), false, `Duplicate ID: ${q.id}`);
+    validIds.add(q.id);
+    assert.equal(q.subjectId, NW_SUBJECT_ID);
+    assert.equal(q.format, 'mcq');
+    assert.equal(q.options.length, 4);
+    for (const opt of q.options) {
+      assert.ok(opt.trim().length > 0, `Empty option in ${q.id}`);
+    }
+    assert.ok(q.correctIndex >= 0 && q.correctIndex <= 3, `Invalid correctIndex in ${q.id}`);
+    assert.ok(q.stem.trim().length >= 1 && q.stem.length <= 2000, `Invalid stem length in ${q.id}`);
+    assert.ok(q.topic.trim().length >= 1 && q.topic.length <= 160, `Invalid topic length in ${q.id}`);
+    assert.ok(q.explanation.trim().length >= 1 && q.explanation.length <= 2500, `Invalid explanation in ${q.id}`);
+    if (q.examTip) {
+      assert.ok(q.examTip.length <= 500, `examTip too long in ${q.id}`);
+    }
+    assert.ok(validCategories.has(q.category), `Invalid category in ${q.id}`);
+  }
+});
+
+test('ensureNetworkWirelessSeed adds IT306 non-destructively to legacy workspaces and is idempotent', () => {
+  let legacyWs = createInitialWorkspace();
+  legacyWs = {
+    ...legacyWs,
+    subjects: legacyWs.subjects.filter((s) => s.id !== NW_SUBJECT_ID),
+  };
+  const customSub = addSubject(legacyWs, {
+    semesterId: GRADE_4_SEM_1_ID,
+    name: 'Cloud Security',
+    code: 'CS 409',
+  });
+  legacyWs = customSub.ws;
+  legacyWs = importExamBundle(legacyWs, {
+    subjectId: customSub.subject.id,
+    title: 'Security Quiz',
+    subtitle: 'IAM & Zero Trust',
+    recommendedMinutes: 20,
+    questions: [
+      {
+        id: 'sec-q1',
+        subjectId: customSub.subject.id,
+        topic: 'IAM',
+        format: 'mcq',
+        category: 'knowledge',
+        mindStyle: 'doctor',
+        stem: 'Which principle limits access rights to only what is necessary?',
+        options: ['Defense in depth', 'Least privilege', 'Fail open', 'Implicit trust'],
+        correctIndex: 1,
+        explanation: 'Least privilege restricts permissions to the minimum needed.',
+      },
+    ],
+  }).ws;
+
+  const firstSeed = ensureNetworkWirelessSeed(legacyWs, '2026-12-28T01:00:00.000Z');
+  assert.equal(firstSeed.added, true);
+  assert.ok(firstSeed.ws.subjects.some((s) => s.id === NW_SUBJECT_ID && s.code === 'IT306'));
+  assert.ok(firstSeed.ws.subjects.some((s) => s.id === customSub.subject.id && s.name === 'Cloud Security'));
+  assert.equal(firstSeed.ws.customExams.length, 1);
+  assert.equal(firstSeed.ws.customQuestions.length, 1);
+
+  const secondSeed = ensureNetworkWirelessSeed(firstSeed.ws);
+  assert.equal(secondSeed.added, false);
+  assert.equal(secondSeed.ws.subjects.filter((s) => s.id === NW_SUBJECT_ID).length, 1);
+});
+
+test('Network & Wireless overrides route to NW_SUBJECT_ID, delete/resetAllBuiltInSeeds restore, and evaluateExam maps NW chapter labels', () => {
+  let ws = createInitialWorkspace();
+  const ch2 = getSubjectExams(ws, NW_SUBJECT_ID).find((e) => e.id === 'nw-chapter-2')!;
+  const firstQ = getExamQuestions(ws, ch2)[0];
+
+  ws = upsertExamWithQuestions(
+    ws,
+    { ...ch2, title: 'Ch 2 Mobile Networks (Custom)' },
+    [{ ...firstQ, stem: 'Edited NW Ch 2 stem?' }],
+  );
+
+  const editedExam = getSubjectExams(ws, NW_SUBJECT_ID).find((e) => e.id === 'nw-chapter-2')!;
+  assert.equal(editedExam.subjectId, NW_SUBJECT_ID);
+  assert.equal(editedExam.title, 'Ch 2 Mobile Networks (Custom)');
+  assert.equal(getExamQuestions(ws, editedExam)[0].subjectId, NW_SUBJECT_ID);
+  assert.equal(getExamQuestions(ws, editedExam)[0].stem, 'Edited NW Ch 2 stem?');
+
+  ws = deleteExam(ws, 'nw-chapter-2');
+  assert.equal(getSubjectExams(ws, NW_SUBJECT_ID).length, 3);
+
+  ws = resetAllBuiltInSeeds(ws);
+  assert.equal(getSubjectExams(ws, NW_SUBJECT_ID).length, 4);
+  assert.equal(getSubjectQuestions(ws, NW_SUBJECT_ID).length, 225);
+  assert.equal(getSubjectExams(ws, DIP_SUBJECT_ID).length, 10);
+
+  const qMap = getAllQuestionsMap(ws);
+  const evaluation = evaluateExam(['nw-ch2-q01', 'nw-ch4-q01'], { 'nw-ch2-q01': 1, 'nw-ch4-q01': 0 }, qMap);
+  assert.deepEqual(
+    evaluation.byChapter.map((c) => c.label),
+    ['Ch 2: Mobile Networks', 'Ch 4: LTE & 5G'],
+  );
+  assert.equal(evaluation.correctCount, 1);
+  assert.equal(evaluation.scorePercent, 50);
+});
+

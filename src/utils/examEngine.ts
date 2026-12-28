@@ -16,6 +16,7 @@ import {
   QUESTIONS_BY_CHAPTER,
   QUESTIONS_BY_ID,
 } from '../data/chapters';
+import { NW_CHAPTER_META, NW_SUBJECT_ID } from '../data/networkWireless';
 
 export const CATEGORY_LABELS: Record<QuestionCategory, string> = {
   knowledge: 'Knowledge',
@@ -313,8 +314,15 @@ export function evaluateExam(
     }
 
     const groupKey = q.chapter !== undefined ? `ch-${q.chapter}` : `topic-${q.topic}`;
+    const isNwQuestion = q.subjectId === NW_SUBJECT_ID || q.id.startsWith('nw-');
+    const chapterMeta =
+      q.chapter !== undefined
+        ? (isNwQuestion ? NW_CHAPTER_META[q.chapter] : CHAPTER_META[q.chapter]) ?? CHAPTER_META[q.chapter]
+        : undefined;
     const groupLabel =
-      q.chapter !== undefined ? `Ch ${q.chapter}: ${CHAPTER_META[q.chapter].shortTitle}` : q.topic;
+      q.chapter !== undefined
+        ? `Ch ${q.chapter}: ${chapterMeta?.shortTitle ?? `Chapter ${q.chapter}`}`
+        : q.topic;
     const bucket = groupMap.get(groupKey) ?? { label: groupLabel, correct: 0, total: 0, answered: 0 };
     bucket.total++;
     if (isAnswered) bucket.answered++;

@@ -258,7 +258,11 @@ export function SubjectWorkspaceView({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-slate-600 tabular-nums dark:text-slate-400">
               {subjectExams.length} {subjectExams.length === 1 ? 'exam' : 'exams'} · {stats.total} unique questions
-              {stats.total > 0 ? ` · ${stats.mcq} MCQ (${stats.mcqPercent}%) · ${stats.tf} T/F (${stats.tfPercent}%)` : ''}
+              {stats.total > 0
+                ? stats.tf > 0
+                  ? ` · ${stats.mcq} MCQ (${stats.mcqPercent}%) · ${stats.tf} T/F (${stats.tfPercent}%)`
+                  : ` · ${stats.mcq} MCQ (100%)`
+                : ''}
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -347,7 +351,7 @@ export function SubjectWorkspaceView({
                               {exam.subtitle}
                             </p>
                             <p className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
-                              {s.total} Q · {s.mcq} MCQ / {s.tf} T/F
+                              {s.total} Q · {s.mcq} MCQ{s.tf > 0 ? ` / ${s.tf} T/F` : ''}
                               {best !== undefined ? ` · Best ${best}%` : ''}
                             </p>
                           </div>
@@ -386,7 +390,11 @@ export function SubjectWorkspaceView({
                               <span className="font-semibold text-blue-700 dark:text-blue-400">
                                 Chapter {exam.chapter}
                               </span>{' '}
-                              · {s.total} Q · {s.mcq} MCQ / {s.tf} T/F · {s.doctor} Doctor / {s.nonDoctor} Non-Doctor
+                              · {s.total} Q · {s.mcq} MCQ
+                              {s.tf > 0 ? ` / ${s.tf} T/F` : ''}
+                              {s.doctor > 0 && s.nonDoctor > 0
+                                ? ` · ${s.doctor} Doctor / ${s.nonDoctor} Non-Doctor`
+                                : ''}
                               {best !== undefined && (
                                 <span className="font-semibold text-emerald-700 dark:text-emerald-400">
                                   {' '}· Best {best}%
@@ -445,7 +453,8 @@ export function SubjectWorkspaceView({
                               {exam.subtitle}
                             </p>
                             <p className="text-xs text-slate-500 tabular-nums dark:text-slate-400">
-                              {s.mcq} MCQ ({s.mcqPercent}%) · {s.tf} T/F ({s.tfPercent}%)
+                              {s.mcq} MCQ ({s.mcqPercent}%)
+                              {s.tf > 0 ? ` · ${s.tf} T/F (${s.tfPercent}%)` : ''}
                               {best !== undefined ? ` · Best ${best}%` : ''}
                             </p>
                           </div>
@@ -525,7 +534,7 @@ export function SubjectWorkspaceView({
           title={`Delete "${deleteExamTarget.title}"?`}
           description={
             deleteExamTarget.isBuiltIn
-              ? 'This removes the built-in DIP exam from your workspace. You can restore it anytime using Reset DIP Seed in Settings.'
+              ? 'This removes the built-in exam from your workspace. You can restore it anytime using Restore Built-in Courses in Settings.'
               : 'This permanently deletes the exam and any custom questions unique to it.'
           }
           details={[`${deleteExamTarget.questionIds.length} question(s)`]}
@@ -603,6 +612,11 @@ function SubjectScopedAnalysis({
     }
   }
 
+  const hasMixedMind = stats.doctor > 0 && stats.nonDoctor > 0;
+  const chaptersCount = Object.keys(stats.byChapter).length;
+  const overallCorrect = history.reduce((acc, a) => acc + a.summary.correctCount, 0);
+  const overallTotal = history.reduce((acc, a) => acc + a.summary.totalQuestions, 0);
+
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-4 rounded-2xl border border-slate-200 bg-white p-6 lg:grid-cols-4 dark:border-slate-800 dark:bg-slate-900">
@@ -611,23 +625,44 @@ function SubjectScopedAnalysis({
           <p className="font-display mt-1 text-2xl font-bold tabular-nums">{stats.total}</p>
         </div>
         <div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">MCQ / True-False</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {stats.tf > 0 ? 'MCQ / True-False' : 'Question Format'}
+          </p>
           <p className="font-display mt-1 text-2xl font-bold tabular-nums">
-            {stats.mcqPercent}% / {stats.tfPercent}%
+            {stats.tf > 0 ? `${stats.mcqPercent}% / ${stats.tfPercent}%` : `${stats.mcqPercent}% MCQ`}
           </p>
         </div>
-        <div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">Doctor-Mind Style</p>
-          <p className="font-display mt-1 text-2xl font-bold text-blue-700 tabular-nums dark:text-blue-400">
-            {stats.doctor} ({stats.doctorPercent}%)
-          </p>
-        </div>
-        <div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">Non-Doctor Style</p>
-          <p className="font-display mt-1 text-2xl font-bold text-teal-700 tabular-nums dark:text-teal-400">
-            {stats.nonDoctor} ({stats.nonDoctorPercent}%)
-          </p>
-        </div>
+        {hasMixedMind ? (
+          <>
+            <div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Doctor-Mind Style</p>
+              <p className="font-display mt-1 text-2xl font-bold text-blue-700 tabular-nums dark:text-blue-400">
+                {stats.doctor} ({stats.doctorPercent}%)
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Non-Doctor Style</p>
+              <p className="font-display mt-1 text-2xl font-bold text-teal-700 tabular-nums dark:text-teal-400">
+                {stats.nonDoctor} ({stats.nonDoctorPercent}%)
+              </p>
+            </div>
+          </>
+        ) : (
+          <>
+            <div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Chapters Covered</p>
+              <p className="font-display mt-1 text-2xl font-bold text-blue-700 tabular-nums dark:text-blue-400">
+                {chaptersCount > 0 ? chaptersCount : '—'}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Attempts Recorded</p>
+              <p className="font-display mt-1 text-2xl font-bold text-teal-700 tabular-nums dark:text-teal-400">
+                {history.length}
+              </p>
+            </div>
+          </>
+        )}
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
@@ -652,21 +687,33 @@ function SubjectScopedAnalysis({
       </div>
 
       {history.length > 0 && (
-        <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-white p-6 sm:grid-cols-2 dark:border-slate-800 dark:bg-slate-900">
-          <div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">Cumulative Doctor-Mind Accuracy</p>
-            <p className="font-display mt-1 text-3xl font-bold text-blue-700 tabular-nums dark:text-blue-400">
-              {docTotal > 0 ? `${Math.round((docCorrect / docTotal) * 1000) / 10}%` : '—'}
-            </p>
-            <p className="text-xs text-slate-500 tabular-nums">{docCorrect}/{docTotal} correct</p>
-          </div>
-          <div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">Cumulative Non-Doctor Accuracy</p>
-            <p className="font-display mt-1 text-3xl font-bold text-teal-700 tabular-nums dark:text-teal-400">
-              {nonTotal > 0 ? `${Math.round((nonCorrect / nonTotal) * 1000) / 10}%` : '—'}
-            </p>
-            <p className="text-xs text-slate-500 tabular-nums">{nonCorrect}/{nonTotal} correct</p>
-          </div>
+        <div className={`grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 ${docTotal > 0 && nonTotal > 0 ? 'sm:grid-cols-2' : ''}`}>
+          {docTotal > 0 && nonTotal > 0 ? (
+            <>
+              <div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Cumulative Doctor-Mind Accuracy</p>
+                <p className="font-display mt-1 text-3xl font-bold text-blue-700 tabular-nums dark:text-blue-400">
+                  {`${Math.round((docCorrect / docTotal) * 1000) / 10}%`}
+                </p>
+                <p className="text-xs text-slate-500 tabular-nums">{docCorrect}/{docTotal} correct</p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Cumulative Non-Doctor Accuracy</p>
+                <p className="font-display mt-1 text-3xl font-bold text-teal-700 tabular-nums dark:text-teal-400">
+                  {`${Math.round((nonCorrect / nonTotal) * 1000) / 10}%`}
+                </p>
+                <p className="text-xs text-slate-500 tabular-nums">{nonCorrect}/{nonTotal} correct</p>
+              </div>
+            </>
+          ) : (
+            <div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Cumulative {subjectName} Accuracy</p>
+              <p className="font-display mt-1 text-3xl font-bold text-blue-700 tabular-nums dark:text-blue-400">
+                {overallTotal > 0 ? `${Math.round((overallCorrect / overallTotal) * 1000) / 10}%` : '—'}
+              </p>
+              <p className="text-xs text-slate-500 tabular-nums">{overallCorrect}/{overallTotal} correct</p>
+            </div>
+          )}
         </div>
       )}
     </div>

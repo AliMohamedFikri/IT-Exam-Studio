@@ -1,7 +1,12 @@
 import { ActiveExamSession, ExamAttemptRecord, Question, SyncMeta, WorkspaceState } from '../types/exam';
-import { createInitialWorkspace, migrateLegacyHistory } from './workspaceStore';
+import {
+  createInitialWorkspace,
+  ensureNetworkWirelessSeed,
+  migrateLegacyHistory,
+} from './workspaceStore';
 
 const WORKSPACE_KEY = 'it-exam-studio:workspace:v1';
+const NW_SEED_FLAG_KEY = 'it-exam-studio:seed:nw-v1';
 const SESSION_KEY = 'dip-exam-studio:active-session:v1';
 const HISTORY_KEY = 'dip-exam-studio:history:v1';
 const THEME_KEY = 'dip-exam-studio:theme:v1';
@@ -19,7 +24,10 @@ export function loadWorkspace(): WorkspaceState {
   if (!canUseStorage()) return createInitialWorkspace();
   try {
     const raw = window.localStorage.getItem(WORKSPACE_KEY);
-    if (!raw) return createInitialWorkspace();
+    if (!raw) {
+      window.localStorage.setItem(NW_SEED_FLAG_KEY, '1');
+      return createInitialWorkspace();
+    }
     const parsed = JSON.parse(raw) as Partial<WorkspaceState>;
     if (
       !parsed ||
@@ -27,13 +35,14 @@ export function loadWorkspace(): WorkspaceState {
       !Array.isArray(parsed.semesters) ||
       !Array.isArray(parsed.subjects)
     ) {
+      window.localStorage.setItem(NW_SEED_FLAG_KEY, '1');
       return createInitialWorkspace();
     }
     // Migrate v1 workspaces seamlessly by stripping any legacy folders/notes/folderId fields
     const cleanQuestions = Array.isArray(parsed.customQuestions)
       ? parsed.customQuestions.map(({ folderId: _f, ...q }: Question & { folderId?: string }) => q)
       : [];
-    return {
+    const hydrated: WorkspaceState = {
       schemaVersion: 2,
       grades: parsed.grades,
       semesters: parsed.semesters,
@@ -55,6 +64,17 @@ export function loadWorkspace(): WorkspaceState {
         ? parsed.deletedBuiltInExamIds
         : [],
     };
+
+    if (!window.localStorage.getItem(NW_SEED_FLAG_KEY)) {
+      const seeded = ensureNetworkWirelessSeed(hydrated);
+      window.localStorage.setItem(NW_SEED_FLAG_KEY, '1');
+      if (seeded.added) {
+        saveWorkspace(seeded.ws);
+        return seeded.ws;
+      }
+    }
+
+    return hydrated;
   } catch {
     return createInitialWorkspace();
   }

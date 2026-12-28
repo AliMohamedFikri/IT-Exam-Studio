@@ -496,14 +496,14 @@ export function SettingsView({
         )}
       </section>
 
-      {/* Safe Built-In DIP Reset */}
+      {/* Safe Built-In Courses Reset */}
       <section className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 sm:flex-row sm:items-center dark:border-slate-800 dark:bg-slate-900">
         <div>
           <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-            Restore Built-in DIP Seed
+            Restore Built-in Courses
           </h2>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Restores Digital Image Processing (4th Grade · Semester 1), all 420 questions, and 10 default exams without touching your custom subjects or exams.
+            Restores Digital Image Processing (DIP 401 · 420 Q, 10 exams) and Network &amp; Wireless (IT306 · 225 MCQs, 4 chapter exams) in 4th Grade · Semester 1 without touching your custom subjects or exams.
           </p>
         </div>
         <button
@@ -512,7 +512,7 @@ export function SettingsView({
           className="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
         >
           <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-          Reset DIP Seed
+          Restore Built-in Courses
         </button>
       </section>
 
@@ -529,14 +529,14 @@ export function SettingsView({
 
       {confirmResetDip && (
         <ConfirmModal
-          title="Restore built-in DIP exams?"
-          description="This restores Digital Image Processing (420 questions, 7 chapter exams, and 3 disjoint 90-question finals) and resets edits made to built-in DIP exams. All custom subjects and exams stay untouched."
-          confirmLabel="Restore DIP Seed"
+          title="Restore built-in courses?"
+          description="This restores Digital Image Processing (420 questions, 10 exams) and Network & Wireless (225 questions, 4 chapter exams) and resets edits made to built-in exams. All custom subjects and exams stay untouched."
+          confirmLabel="Restore Courses"
           onCancel={() => setConfirmResetDip(false)}
           onConfirm={() => {
             onResetDipSeed();
             setConfirmResetDip(false);
-            setStatusMessage('Built-in DIP subject and 10 default exams restored safely.');
+            setStatusMessage('Built-in courses (DIP 401 & Network & Wireless IT306) restored safely.');
           }}
         />
       )}

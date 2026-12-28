@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-28 — Fixed Cloud Auto-Sync Immutable History & Payload Validation Error
+
+- **Immutable History Deduplication (`src/lib/cloudService.ts` + `src/App.tsx`)**: Prevented debounced auto-sync from attempting to overwrite already-saved `/users/{uid}/history/{attemptId}` documents (which `firestore.rules` locks as immutable via `allow update: if false`), tracked `syncedHistoryIdsRef` + `lastSyncedDigestRef` across login/sync/submit lifecycles, and split `pushCloudWorkspace()` batch commits per collection so errors report exact paths instead of masking failures under `users/{uid}`.
+- **Schema Bounds & Pure Helper Tests (`src/utils/cloudPayload.ts` + `src/utils/cloudPayload.test.ts`)**: Added `buildCloudProfilePayload()`, `buildCloudAttemptPayload()`, and `selectNewHistoryForUpload()`, tightened leaderboard summary clamping, and verified all bounds against `firestore.rules` with unit tests (**34/34 passing**).
+
+## 2026-12-28 — Added Network & Wireless (`IT306`) Subject (Chapters 2–5, 225 MCQs)
+
+- **New Built-In Course (`subject-network-wireless`, `IT306`)**: Added **Network & Wireless (`IT306`)** at **4th Grade → Semester 1** alongside `DIP 401`, populated with **225 curated MCQs** across 4 Chapter Exams (**Chapter 2: Introduction to Mobile Networks** `75` Q, **Chapter 3: GSM Architecture & Operations** `50` Q, **Chapter 4: LTE & 5G Architecture** `50` Q, **Chapter 5: IEEE 802.11 WLAN** `50` Q). Final module exams were intentionally omitted until Chapter 1 MCQs are added.
+- **Explanations, Categories & Chapter Labels**: Enriched all 225 questions with concise explanations, topic tags, cognitive categories, and exam tips; updated `evaluateExam()` (`src/utils/examEngine.ts`) to resolve `NW_CHAPTER_META` short labels when evaluating `IT306` exams.
+- **Non-Destructive Existing Workspace Migration & Schema Compatibility**: Added `ensureNetworkWirelessSeed()` (`src/utils/workspaceStore.ts`) and one-time `localStorage` flag `it-exam-studio:seed:nw-v1` (`src/utils/storage.ts`) so existing browser workspaces receive `Network & Wireless` automatically without overwriting user subjects/history and without resurrecting if deleted. Updated `resetAllBuiltInSeeds()` / **Restore Built-in Courses** in `SettingsView.tsx` and kept `Subject` keys strictly compliant with `firestore.rules`.
+- **Adaptive Exam & Analysis UI**: Updated `ExamSetupModal.tsx` and `SubjectWorkspaceView.tsx` to hide `0 T/F` clutter and Doctor/Non-Doctor filters/accuracy breakdowns when a subject has a single question format/style (`100% MCQ`).
+- **Verification**: Verified with **30/30 passing `node:test` unit tests**, clean `tsc --noEmit`, `0` ESLint issues in `firestore.rules`, subpath Vite production build, and live Playwright browser checks across desktop, Dark Mode, mobile `390×844`, and legacy `localStorage` migration.
+
 ## 2026-12-26 — GitHub Pages Deployment Setup
 
 - **Firestore Permission-Denied Sync Diagnostics, Rules Hardening & One-Click Copy**: Added `formatFirestoreSyncError()` (`src/utils/firebaseConfig.ts` + `src/lib/firebase.ts`) wired into `App.tsx`, `LeaderboardView.tsx`, and `GlobalPoolView.tsx` so `Missing or insufficient permissions` identifies the active project/database ID and required publish step; refined `pullCloudWorkspace()` and `pushCloudWorkspace()` in `src/lib/cloudService.ts` (`guardedFirestoreOp()` for exact `get`/`list` paths + `validIso()` timestamp clamping); updated `firestore.rules` so signed-in owners can list their own leaderboard entries during opt-out cleanup; and added a **Copy Firestore Rules** button in `SettingsView.tsx` (`?raw` import of `/firestore.rules`) for one-click publishing in Firebase Console.

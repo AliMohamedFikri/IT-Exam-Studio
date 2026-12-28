@@ -23,13 +23,23 @@ import {
   UserProfile,
   WorkspaceState,
 } from '../types/exam';
+import {
+  VALID_EXAM_KINDS,
+  VALID_QUESTION_CATEGORIES,
+  boundedOptionalInt,
+  boundedStringList,
+  buildCloudAttemptPayload,
+  buildCloudProfilePayload,
+  compactObject as compact,
+  isoNow,
+  safeCloudId as safeId,
+  selectNewHistoryForUpload,
+  validIso,
+} from '../utils/cloudPayload';
 import { isBuiltInExamId, isBuiltInQuestionId, makeId } from '../utils/workspaceStore';
 import { OperationType, handleFirestoreError, requireDb } from './firebase';
 
-function safeId(raw: string, prefix: string): string {
-  const cleaned = raw.replace(/[^a-zA-Z0-9_\-]/g, '-').slice(0, 120);
-  return cleaned.length > 0 ? cleaned : makeId(prefix);
-}
+export { buildCloudAttemptPayload, buildCloudProfilePayload, selectNewHistoryForUpload };
 
 function stableSlugHash(input: string): string {
   let h = 2166136261;
@@ -45,37 +55,34 @@ function stableSlugHash(input: string): string {
   return `${slug || 'item'}-${(h >>> 0).toString(36)}`;
 }
 
-function compact<T extends Record<string, unknown>>(obj: T): T {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (v !== undefined) out[k] = v;
-  }
-  return out as T;
-}
+type BatchOp =
+  | { kind: 'set'; path: string; ref: ReturnType<typeof doc>; data: Record<string, unknown> }
+  | { kind: 'delete'; path: string; ref: ReturnType<typeof doc> };
 
-function isoNow(): string {
-  return new Date().toISOString().slice(0, 24);
-}
-
-function validIso(value: unknown, fallback: string): string {
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (trimmed.length >= 10) return trimmed.slice(0, 40);
-  }
-  return fallback;
-}
-
-async function commitInChunks(
-  ops: Array<{ kind: 'set'; ref: ReturnType<typeof doc>; data: Record<string, unknown> } | { kind: 'delete'; ref: ReturnType<typeof doc> }>,
-) {
+async function commitInChunks(ops: BatchOp[]) {
   const CHUNK_SIZE = 350;
   for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+    const chunk = ops.slice(i, i + CHUNK_SIZE);
     const batch = writeBatch(requireDb());
-    for (const op of ops.slice(i, i + CHUNK_SIZE)) {
+    for (const op of chunk) {
       if (op.kind === 'set') batch.set(op.ref, op.data);
       else batch.delete(op.ref);
     }
     await batch.commit();
+  }
+}
+
+async function commitGroup(
+  ops: BatchOp[],
+  operationType: OperationType,
+  groupPath: string,
+): Promise<void> {
+  if (ops.length === 0) return;
+  try {
+    await commitInChunks(ops);
+  } catch (error) {
+    const targetPath = ops.length === 1 ? ops[0].path : groupPath;
+    handleFirestoreError(error, operationType, targetPath);
   }
 }
 
@@ -113,16 +120,7 @@ export async function saveUserProfile(
 ): Promise<UserProfile> {
   const path = `users/${uid}`;
   const updatedAt = isoNow();
-  const payload = compact({
-    uid,
-    displayName: (profile.displayName || 'Student').trim().slice(0, 120),
-    photoURL: profile.photoURL ? profile.photoURL.slice(0, 500) : undefined,
-    shareScoresOnLeaderboard: profile.shareScoresOnLeaderboard,
-    deletedBuiltInExamIds: (profile.deletedBuiltInExamIds ?? []).slice(0, 50),
-    deletedBuiltInQuestionIds: (profile.deletedBuiltInQuestionIds ?? []).slice(0, 500),
-    lastSyncedAt: profile.lastSyncedAt,
-    updatedAt,
-  });
+  const payload = buildCloudProfilePayload(uid, profile, updatedAt);
   try {
     await setDoc(doc(requireDb(), 'users', uid), payload);
     return {
@@ -342,231 +340,239 @@ export async function pushCloudWorkspace(
   workspace: WorkspaceState,
   history: ExamAttemptRecord[],
   existingCloudSnapshot?: CloudWorkspaceSnapshot | null,
+  knownHistoryIds?: ReadonlySet<string>,
 ): Promise<string> {
   const now = isoNow();
   const basePath = `users/${uid}`;
-  try {
-    const ops: Array<
-      | { kind: 'set'; ref: ReturnType<typeof doc>; data: Record<string, unknown> }
-      | { kind: 'delete'; ref: ReturnType<typeof doc> }
-    > = [];
+  const database = requireDb();
 
-    ops.push({
+  const profileOps: BatchOp[] = [
+    {
       kind: 'set',
-      ref: doc(requireDb(), 'users', uid),
-      data: compact({
+      path: basePath,
+      ref: doc(database, 'users', uid),
+      data: buildCloudProfilePayload(
         uid,
-        displayName: (profile.displayName || 'Student').trim().slice(0, 120),
-        photoURL: profile.photoURL ? profile.photoURL.slice(0, 500) : undefined,
-        shareScoresOnLeaderboard: profile.shareScoresOnLeaderboard,
-        deletedBuiltInExamIds: workspace.deletedBuiltInExamIds.slice(0, 50),
-        deletedBuiltInQuestionIds: workspace.deletedBuiltInQuestionIds.slice(0, 500),
-        lastSyncedAt: now,
-        updatedAt: now,
+        {
+          ...profile,
+          deletedBuiltInExamIds: workspace.deletedBuiltInExamIds,
+          deletedBuiltInQuestionIds: workspace.deletedBuiltInQuestionIds,
+          lastSyncedAt: now,
+        },
+        now,
+      ),
+    },
+  ];
+
+  const gradeOps: BatchOp[] = [];
+  const keepGrades = new Set<string>();
+  for (const g of workspace.grades) {
+    const id = safeId(g.id, 'grade');
+    keepGrades.add(id);
+    gradeOps.push({
+      kind: 'set',
+      path: `${basePath}/grades/${id}`,
+      ref: doc(database, 'users', uid, 'grades', id),
+      data: compact({
+        id,
+        ownerUid: uid,
+        name: (g.name || 'Grade').trim().slice(0, 120) || 'Grade',
+        order: Math.max(0, Math.min(500, Math.round(g.order || 0))),
+        updatedAt: validIso(g.updatedAt, now),
       }),
     });
-
-    const keepGrades = new Set<string>();
-    for (const g of workspace.grades) {
-      const id = safeId(g.id, 'grade');
-      keepGrades.add(id);
-      ops.push({
-        kind: 'set',
-        ref: doc(requireDb(), 'users', uid, 'grades', id),
-        data: compact({
-          id,
-          ownerUid: uid,
-          name: g.name.trim().slice(0, 120) || 'Grade',
-          order: Math.max(0, Math.min(500, Math.round(g.order || 0))),
-          updatedAt: validIso(g.updatedAt, now),
-        }),
-      });
-    }
-
-    const keepSems = new Set<string>();
-    for (const s of workspace.semesters) {
-      const id = safeId(s.id, 'sem');
-      keepSems.add(id);
-      ops.push({
-        kind: 'set',
-        ref: doc(requireDb(), 'users', uid, 'semesters', id),
-        data: compact({
-          id,
-          ownerUid: uid,
-          gradeId: safeId(s.gradeId, 'grade'),
-          name: s.name.trim().slice(0, 120) || 'Semester',
-          order: Math.max(0, Math.min(500, Math.round(s.order || 0))),
-          updatedAt: validIso(s.updatedAt, now),
-        }),
-      });
-    }
-
-    const keepSubs = new Set<string>();
-    for (const s of workspace.subjects) {
-      const id = safeId(s.id, 'subject');
-      keepSubs.add(id);
-      ops.push({
-        kind: 'set',
-        ref: doc(requireDb(), 'users', uid, 'subjects', id),
-        data: compact({
-          id,
-          ownerUid: uid,
-          semesterId: safeId(s.semesterId, 'sem'),
-          name: s.name.trim().slice(0, 160) || 'Subject',
-          code: s.code ? s.code.slice(0, 40) : '',
-          description: s.description ? s.description.slice(0, 1000) : '',
-          order: Math.max(0, Math.min(500, Math.round(s.order || 0))),
-          isBuiltInDip: Boolean(s.isBuiltInDip),
-          createdAt: validIso(s.createdAt, now),
-          updatedAt: validIso(s.updatedAt, now),
-        }),
-      });
-    }
-
-    const keepExams = new Set<string>();
-    for (const ex of [...workspace.customExams, ...Object.values(workspace.examOverrides ?? {})]) {
-      const id = safeId(ex.id, 'exam');
-      keepExams.add(id);
-      ops.push({
-        kind: 'set',
-        ref: doc(requireDb(), 'users', uid, 'exams', id),
-        data: compact({
-          id,
-          ownerUid: uid,
-          subjectId: safeId(ex.subjectId ?? 'subject-dip', 'subject'),
-          kind: ex.kind,
-          title: ex.title.trim().slice(0, 200) || 'Exam',
-          subtitle: (ex.subtitle ?? '').slice(0, 400),
-          recommendedMinutes: Math.max(1, Math.min(600, Math.round(ex.recommendedMinutes || 30))),
-          questionIds: ex.questionIds.slice(0, 300),
-          chapter: ex.chapter,
-          finalIndex: ex.finalIndex,
-          isBuiltIn: Boolean(ex.isBuiltIn),
-          updatedAt: validIso(ex.updatedAt, now),
-        }),
-      });
-    }
-
-    const keepQuestions = new Set<string>();
-    for (const q of [...workspace.customQuestions, ...Object.values(workspace.questionOverrides ?? {})]) {
-      const id = safeId(q.id, 'q');
-      keepQuestions.add(id);
-      ops.push({
-        kind: 'set',
-        ref: doc(requireDb(), 'users', uid, 'questions', id),
-        data: compact({
-          id,
-          ownerUid: uid,
-          subjectId: q.subjectId ? safeId(q.subjectId, 'subject') : undefined,
-          chapter: q.chapter,
-          topic: (q.topic || 'General').trim().slice(0, 160) || 'General',
-          format: q.format,
-          category: q.category,
-          mindStyle: q.mindStyle,
-          stem: (q.stem || 'Question').trim().slice(0, 2000) || 'Question',
-          options: q.options.slice(0, 4),
-          correctIndex: Math.max(0, Math.min(3, q.correctIndex)),
-          explanation: (q.explanation || '').slice(0, 2500),
-          examTip: q.examTip ? q.examTip.slice(0, 500) : undefined,
-          isOverride: isBuiltInQuestionId(q.id) ? true : undefined,
-          updatedAt: validIso(q.updatedAt, now),
-        }),
-      });
-    }
-
-    const existingHistIds = new Set(existingCloudSnapshot?.history.map((h) => safeId(h.id, 'att')) ?? []);
-    for (const h of history.slice(0, 100)) {
-      const id = safeId(h.id, 'att');
-      // History records are immutable once written — skip already-uploaded IDs
-      if (existingHistIds.has(id)) continue;
-      ops.push({
-        kind: 'set',
-        ref: doc(requireDb(), 'users', uid, 'history', id),
-        data: compact({
-          id,
-          ownerUid: uid,
-          examId: (h.examId || 'exam').slice(0, 128),
-          subjectId: h.subjectId ? safeId(h.subjectId, 'subject') : undefined,
-          subjectName: h.subjectName ? h.subjectName.slice(0, 160) : undefined,
-          examTitle: (h.examTitle || 'Exam').trim().slice(0, 200) || 'Exam',
-          examKind: h.examKind,
-          chapter: h.chapter,
-          finalIndex: h.finalIndex,
-          mode: h.mode,
-          mindFilter: h.mindFilter,
-          completedAt: validIso(h.completedAt, now),
-          durationSeconds: Math.max(0, Math.min(86400, Math.round(h.durationSeconds || 0))),
-          questionIds: h.questionIds.slice(0, 300),
-          answers: h.answers,
-          flaggedIds: h.flaggedIds.slice(0, 300),
-          summary: h.summary,
-        }),
-      });
-    }
-
-    // Delete removed cloud records when snapshot is provided (clean push mirror)
-    if (existingCloudSnapshot) {
-      for (const g of existingCloudSnapshot.workspace.grades) {
-        const id = safeId(g.id, 'grade');
-        if (!keepGrades.has(id)) ops.push({ kind: 'delete', ref: doc(requireDb(), 'users', uid, 'grades', id) });
-      }
-      for (const s of existingCloudSnapshot.workspace.semesters) {
-        const id = safeId(s.id, 'sem');
-        if (!keepSems.has(id)) ops.push({ kind: 'delete', ref: doc(requireDb(), 'users', uid, 'semesters', id) });
-      }
-      for (const s of existingCloudSnapshot.workspace.subjects) {
-        const id = safeId(s.id, 'subject');
-        if (!keepSubs.has(id)) ops.push({ kind: 'delete', ref: doc(requireDb(), 'users', uid, 'subjects', id) });
-      }
-      for (const ex of [
-        ...existingCloudSnapshot.workspace.customExams,
-        ...Object.values(existingCloudSnapshot.workspace.examOverrides ?? {}),
-      ]) {
-        const id = safeId(ex.id, 'exam');
-        if (!keepExams.has(id)) ops.push({ kind: 'delete', ref: doc(requireDb(), 'users', uid, 'exams', id) });
-      }
-      for (const q of [
-        ...existingCloudSnapshot.workspace.customQuestions,
-        ...Object.values(existingCloudSnapshot.workspace.questionOverrides ?? {}),
-      ]) {
-        const id = safeId(q.id, 'q');
-        if (!keepQuestions.has(id)) ops.push({ kind: 'delete', ref: doc(requireDb(), 'users', uid, 'questions', id) });
-      }
-    }
-
-    await commitInChunks(ops);
-    return now;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, basePath);
   }
+
+  const semOps: BatchOp[] = [];
+  const keepSems = new Set<string>();
+  for (const s of workspace.semesters) {
+    const id = safeId(s.id, 'sem');
+    keepSems.add(id);
+    semOps.push({
+      kind: 'set',
+      path: `${basePath}/semesters/${id}`,
+      ref: doc(database, 'users', uid, 'semesters', id),
+      data: compact({
+        id,
+        ownerUid: uid,
+        gradeId: safeId(s.gradeId, 'grade'),
+        name: (s.name || 'Semester').trim().slice(0, 120) || 'Semester',
+        order: Math.max(0, Math.min(500, Math.round(s.order || 0))),
+        updatedAt: validIso(s.updatedAt, now),
+      }),
+    });
+  }
+
+  const subjectOps: BatchOp[] = [];
+  const keepSubs = new Set<string>();
+  for (const s of workspace.subjects) {
+    const id = safeId(s.id, 'subject');
+    keepSubs.add(id);
+    subjectOps.push({
+      kind: 'set',
+      path: `${basePath}/subjects/${id}`,
+      ref: doc(database, 'users', uid, 'subjects', id),
+      data: compact({
+        id,
+        ownerUid: uid,
+        semesterId: safeId(s.semesterId, 'sem'),
+        name: (s.name || 'Subject').trim().slice(0, 160) || 'Subject',
+        code: s.code ? String(s.code).slice(0, 40) : '',
+        description: s.description ? String(s.description).slice(0, 1000) : '',
+        order: Math.max(0, Math.min(500, Math.round(s.order || 0))),
+        isBuiltInDip: Boolean(s.isBuiltInDip),
+        createdAt: validIso(s.createdAt, now),
+        updatedAt: validIso(s.updatedAt, now),
+      }),
+    });
+  }
+
+  const examOps: BatchOp[] = [];
+  const keepExams = new Set<string>();
+  for (const ex of [...workspace.customExams, ...Object.values(workspace.examOverrides ?? {})]) {
+    const id = safeId(ex.id, 'exam');
+    keepExams.add(id);
+    examOps.push({
+      kind: 'set',
+      path: `${basePath}/exams/${id}`,
+      ref: doc(database, 'users', uid, 'exams', id),
+      data: compact({
+        id,
+        ownerUid: uid,
+        subjectId: safeId(ex.subjectId ?? 'subject-dip', 'subject'),
+        kind: VALID_EXAM_KINDS.has(ex.kind) ? ex.kind : 'custom',
+        title: (ex.title || 'Exam').trim().slice(0, 200) || 'Exam',
+        subtitle: String(ex.subtitle ?? '').slice(0, 400),
+        recommendedMinutes: Math.max(1, Math.min(600, Math.round(ex.recommendedMinutes || 30))),
+        questionIds: boundedStringList(ex.questionIds, 300),
+        chapter: boundedOptionalInt(ex.chapter, 1, 50),
+        finalIndex: boundedOptionalInt(ex.finalIndex, 1, 10),
+        isBuiltIn: Boolean(ex.isBuiltIn),
+        updatedAt: validIso(ex.updatedAt, now),
+      }),
+    });
+  }
+
+  const questionOps: BatchOp[] = [];
+  const keepQuestions = new Set<string>();
+  for (const q of [...workspace.customQuestions, ...Object.values(workspace.questionOverrides ?? {})]) {
+    const id = safeId(q.id, 'q');
+    keepQuestions.add(id);
+    const safeOptions =
+      Array.isArray(q.options) && q.options.length >= 2
+        ? q.options.slice(0, 4).map((o) => String(o ?? ''))
+        : ['True', 'False'];
+    questionOps.push({
+      kind: 'set',
+      path: `${basePath}/questions/${id}`,
+      ref: doc(database, 'users', uid, 'questions', id),
+      data: compact({
+        id,
+        ownerUid: uid,
+        subjectId: q.subjectId ? safeId(q.subjectId, 'subject') : undefined,
+        chapter: boundedOptionalInt(q.chapter, 1, 50),
+        topic: (q.topic || 'General').trim().slice(0, 160) || 'General',
+        format: q.format === 'tf' ? 'tf' : 'mcq',
+        category: VALID_QUESTION_CATEGORIES.has(q.category) ? q.category : 'knowledge',
+        mindStyle: q.mindStyle === 'non-doctor' ? 'non-doctor' : 'doctor',
+        stem: (q.stem || 'Question').trim().slice(0, 2000) || 'Question',
+        options: safeOptions,
+        correctIndex: Math.max(0, Math.min(3, Math.round(q.correctIndex || 0))),
+        explanation: String(q.explanation || '').slice(0, 2500),
+        examTip: q.examTip ? String(q.examTip).slice(0, 500) : undefined,
+        isOverride: isBuiltInQuestionId(q.id) ? true : undefined,
+        updatedAt: validIso(q.updatedAt, now),
+      }),
+    });
+  }
+
+  const existingHistIds = new Set<string>([
+    ...(existingCloudSnapshot?.history.map((h) => safeId(h.id, 'att')) ?? []),
+    ...(knownHistoryIds ?? []),
+  ]);
+  let candidateHistory = selectNewHistoryForUpload(history, existingHistIds);
+
+  // History records are immutable (`allow update: if false`). If we don't have a cloud
+  // snapshot yet and there are candidate attempts to upload, check existing cloud IDs once
+  // so auto-sync never attempts to overwrite an already-persisted attempt document.
+  if (candidateHistory.length > 0 && !existingCloudSnapshot) {
+    const cloudHistSnap = await guardedFirestoreOp(OperationType.LIST, `${basePath}/history`, () =>
+      getDocs(query(collection(database, 'users', uid, 'history'), limit(150))),
+    );
+    for (const d of cloudHistSnap.docs) {
+      existingHistIds.add(safeId(String(d.data().id ?? d.id), 'att'));
+    }
+    candidateHistory = selectNewHistoryForUpload(history, existingHistIds);
+  }
+
+  const historyOps: BatchOp[] = candidateHistory.map((h) => {
+    const payload = buildCloudAttemptPayload(uid, h, now);
+    return {
+      kind: 'set',
+      path: `${basePath}/history/${payload.id}`,
+      ref: doc(database, 'users', uid, 'history', payload.id),
+      data: payload,
+    };
+  });
+
+  // Delete removed cloud records when snapshot is provided (clean push mirror)
+  const deleteOps: BatchOp[] = [];
+  if (existingCloudSnapshot) {
+    for (const g of existingCloudSnapshot.workspace.grades) {
+      const id = safeId(g.id, 'grade');
+      if (!keepGrades.has(id)) {
+        deleteOps.push({ kind: 'delete', path: `${basePath}/grades/${id}`, ref: doc(database, 'users', uid, 'grades', id) });
+      }
+    }
+    for (const s of existingCloudSnapshot.workspace.semesters) {
+      const id = safeId(s.id, 'sem');
+      if (!keepSems.has(id)) {
+        deleteOps.push({ kind: 'delete', path: `${basePath}/semesters/${id}`, ref: doc(database, 'users', uid, 'semesters', id) });
+      }
+    }
+    for (const s of existingCloudSnapshot.workspace.subjects) {
+      const id = safeId(s.id, 'subject');
+      if (!keepSubs.has(id)) {
+        deleteOps.push({ kind: 'delete', path: `${basePath}/subjects/${id}`, ref: doc(database, 'users', uid, 'subjects', id) });
+      }
+    }
+    for (const ex of [
+      ...existingCloudSnapshot.workspace.customExams,
+      ...Object.values(existingCloudSnapshot.workspace.examOverrides ?? {}),
+    ]) {
+      const id = safeId(ex.id, 'exam');
+      if (!keepExams.has(id)) {
+        deleteOps.push({ kind: 'delete', path: `${basePath}/exams/${id}`, ref: doc(database, 'users', uid, 'exams', id) });
+      }
+    }
+    for (const q of [
+      ...existingCloudSnapshot.workspace.customQuestions,
+      ...Object.values(existingCloudSnapshot.workspace.questionOverrides ?? {}),
+    ]) {
+      const id = safeId(q.id, 'q');
+      if (!keepQuestions.has(id)) {
+        deleteOps.push({ kind: 'delete', path: `${basePath}/questions/${id}`, ref: doc(database, 'users', uid, 'questions', id) });
+      }
+    }
+  }
+
+  await commitGroup(profileOps, OperationType.WRITE, basePath);
+  await commitGroup(gradeOps, OperationType.WRITE, `${basePath}/grades`);
+  await commitGroup(semOps, OperationType.WRITE, `${basePath}/semesters`);
+  await commitGroup(subjectOps, OperationType.WRITE, `${basePath}/subjects`);
+  await commitGroup(examOps, OperationType.WRITE, `${basePath}/exams`);
+  await commitGroup(questionOps, OperationType.WRITE, `${basePath}/questions`);
+  await commitGroup(historyOps, OperationType.CREATE, `${basePath}/history`);
+  await commitGroup(deleteOps, OperationType.DELETE, basePath);
+
+  return now;
 }
 
 export async function recordAttemptInCloud(uid: string, attempt: ExamAttemptRecord): Promise<void> {
-  const id = safeId(attempt.id, 'att');
-  const path = `users/${uid}/history/${id}`;
+  const payload = buildCloudAttemptPayload(uid, attempt, isoNow());
+  const path = `users/${uid}/history/${payload.id}`;
   try {
-    await setDoc(
-      doc(requireDb(), 'users', uid, 'history', id),
-      compact({
-        id,
-        ownerUid: uid,
-        examId: (attempt.examId || 'exam').slice(0, 128),
-        subjectId: attempt.subjectId ? safeId(attempt.subjectId, 'subject') : undefined,
-        subjectName: attempt.subjectName ? attempt.subjectName.slice(0, 160) : undefined,
-        examTitle: (attempt.examTitle || 'Exam').slice(0, 200),
-        examKind: attempt.examKind,
-        chapter: attempt.chapter,
-        finalIndex: attempt.finalIndex,
-        mode: attempt.mode,
-        mindFilter: attempt.mindFilter,
-        completedAt: (attempt.completedAt || isoNow()).slice(0, 40),
-        durationSeconds: Math.max(0, Math.min(86400, Math.round(attempt.durationSeconds || 0))),
-        questionIds: attempt.questionIds.slice(0, 300),
-        answers: attempt.answers,
-        flaggedIds: attempt.flaggedIds.slice(0, 300),
-        summary: attempt.summary,
-      }),
-    );
+    await setDoc(doc(requireDb(), 'users', uid, 'history', payload.id), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -627,8 +633,8 @@ export async function publishUserLeaderboardSummaries(
     >();
 
     for (const att of history) {
-      const subjectName = (att.subjectName ?? 'Digital Image Processing').trim().slice(0, 160);
-      const examTitle = (att.examTitle ?? 'Exam').trim().slice(0, 200);
+      const subjectName = (att.subjectName || 'Digital Image Processing').trim().slice(0, 160) || 'Subject';
+      const examTitle = (att.examTitle || 'Exam').trim().slice(0, 200) || 'Exam';
       const key = `${subjectName.toLowerCase()}::${examTitle.toLowerCase()}`;
       const existing = grouped.get(key);
       if (!existing) {
@@ -657,23 +663,24 @@ export async function publishUserLeaderboardSummaries(
     }
 
     const now = isoNow();
-    const ops = Array.from(grouped.entries()).map(([key, g]) => {
+    const ops: BatchOp[] = Array.from(grouped.entries()).map(([key, g]) => {
       const id = safeId(`lb-${uid.slice(0, 24)}-${stableSlugHash(key)}`, 'lb');
       return {
         kind: 'set' as const,
+        path: `leaderboard/${id}`,
         ref: doc(requireDb(), 'leaderboard', id),
         data: compact({
           id,
           ownerUid: uid,
-          displayName: (displayName || 'Student').trim().slice(0, 120),
-          photoURL: photoURL ? photoURL.slice(0, 500) : undefined,
+          displayName: (displayName || 'Student').trim().slice(0, 120) || 'Student',
+          photoURL: photoURL ? photoURL.trim().slice(0, 500) || undefined : undefined,
           subjectName: g.subjectName,
           examTitle: g.examTitle,
-          bestScorePercent: Math.max(0, Math.min(100, g.bestScorePercent)),
-          latestScorePercent: Math.max(0, Math.min(100, g.latestScorePercent)),
-          correctCount: g.correctCount,
-          totalCount: g.totalCount,
-          attemptsCount: Math.min(10000, g.attemptsCount),
+          bestScorePercent: Math.max(0, Math.min(100, Number(g.bestScorePercent) || 0)),
+          latestScorePercent: Math.max(0, Math.min(100, Number(g.latestScorePercent) || 0)),
+          correctCount: Math.max(0, Math.min(1000, Math.round(Number(g.correctCount) || 0))),
+          totalCount: Math.max(0, Math.min(1000, Math.round(Number(g.totalCount) || 0))),
+          attemptsCount: Math.max(1, Math.min(10000, Math.round(g.attemptsCount || 1))),
           updatedAt: now,
         }),
       };
@@ -691,7 +698,11 @@ export async function removeUserLeaderboardEntries(uid: string): Promise<void> {
     const q = query(collection(requireDb(), 'leaderboard'), where('ownerUid', '==', uid), limit(200));
     const snap = await getDocs(q);
     if (snap.empty) return;
-    const ops = snap.docs.map((d) => ({ kind: 'delete' as const, ref: d.ref }));
+    const ops: BatchOp[] = snap.docs.map((d) => ({
+      kind: 'delete' as const,
+      path: `leaderboard/${d.id}`,
+      ref: d.ref,
+    }));
     await commitInChunks(ops);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
@@ -824,13 +835,14 @@ export async function publishToGlobalPool(
     await setDoc(doc(requireDb(), 'globalPool', poolId), compact({ ...metaDoc }));
 
     // 2. Write questions subcollection in safe batches
-    const ops = questionList.map((q) => ({
+    const ops: BatchOp[] = questionList.map((q) => ({
       kind: 'set' as const,
+      path: `globalPool/${poolId}/questions/${q.id}`,
       ref: doc(requireDb(), 'globalPool', poolId, 'questions', q.id),
       data: compact({
         id: q.id,
         ownerUid: uid,
-        chapter: q.chapter,
+        chapter: boundedOptionalInt(q.chapter, 1, 50),
         topic: (q.topic || 'General').slice(0, 160),
         format: q.format,
         category: q.category,
@@ -855,7 +867,11 @@ export async function deleteGlobalPoolItem(poolId: string): Promise<void> {
   const path = `globalPool/${poolId}`;
   try {
     const qSnap = await getDocs(query(collection(requireDb(), 'globalPool', poolId, 'questions'), limit(350)));
-    const ops = qSnap.docs.map((d) => ({ kind: 'delete' as const, ref: d.ref }));
+    const ops: BatchOp[] = qSnap.docs.map((d) => ({
+      kind: 'delete' as const,
+      path: `globalPool/${poolId}/questions/${d.id}`,
+      ref: d.ref,
+    }));
     if (ops.length > 0) await commitInChunks(ops);
     await deleteDoc(doc(requireDb(), 'globalPool', poolId));
   } catch (error) {

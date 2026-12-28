@@ -1,0 +1,131 @@
+import { ExamAttemptRecord } from '../types/exam';
+import { makeId } from './workspaceStore';
+
+export function safeCloudId(raw: string, prefix: string): string {
+  const cleaned = String(raw ?? '').replace(/[^a-zA-Z0-9_\-]/g, '-').slice(0, 120);
+  return cleaned.length > 0 ? cleaned : makeId(prefix);
+}
+
+export function compactObject<T extends Record<string, unknown>>(obj: T): T {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) out[k] = v;
+  }
+  return out as T;
+}
+
+export function isoNow(): string {
+  return new Date().toISOString().slice(0, 24);
+}
+
+export function validIso(value: unknown, fallback: string): string {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed.length >= 10) return trimmed.slice(0, 40);
+  }
+  return fallback;
+}
+
+export const VALID_EXAM_KINDS = new Set(['chapter', 'final', 'custom', 'missed-review']);
+export const VALID_QUESTION_CATEGORIES = new Set([
+  'knowledge',
+  'misunderstanding',
+  'conceptual',
+  'problem-solving',
+]);
+
+export function boundedStringList(values: unknown, maxItems: number, maxItemLen = 160): string[] {
+  if (!Array.isArray(values)) return [];
+  return values
+    .slice(0, maxItems)
+    .map((item) => String(item ?? '').slice(0, maxItemLen))
+    .filter((item) => item.length > 0);
+}
+
+export function boundedOptionalInt(value: unknown, min: number, max: number): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  const rounded = Math.round(value);
+  return rounded >= min && rounded <= max ? rounded : undefined;
+}
+
+export function buildCloudProfilePayload(
+  uid: string,
+  profile: {
+    displayName: string;
+    photoURL?: string;
+    shareScoresOnLeaderboard: boolean;
+    deletedBuiltInExamIds?: string[];
+    deletedBuiltInQuestionIds?: string[];
+    lastSyncedAt?: string;
+  },
+  updatedAt: string = isoNow(),
+) {
+  const safeUpdatedAt = validIso(updatedAt, isoNow());
+  return compactObject({
+    uid,
+    displayName: (profile.displayName ?? '').trim().slice(0, 120) || 'Student',
+    photoURL: profile.photoURL ? profile.photoURL.trim().slice(0, 500) || undefined : undefined,
+    shareScoresOnLeaderboard: Boolean(profile.shareScoresOnLeaderboard),
+    deletedBuiltInExamIds: boundedStringList(profile.deletedBuiltInExamIds, 50),
+    deletedBuiltInQuestionIds: boundedStringList(profile.deletedBuiltInQuestionIds, 500),
+    lastSyncedAt: profile.lastSyncedAt ? validIso(profile.lastSyncedAt, safeUpdatedAt) : undefined,
+    updatedAt: safeUpdatedAt,
+  });
+}
+
+export function buildCloudAttemptPayload(
+  uid: string,
+  attempt: ExamAttemptRecord,
+  fallbackNow: string = isoNow(),
+) {
+  const id = safeCloudId(attempt.id, 'att');
+  const safeQuestionIds = boundedStringList(attempt.questionIds, 300);
+  const safeFlaggedIds = boundedStringList(attempt.flaggedIds, 300);
+  const safeExamKind = VALID_EXAM_KINDS.has(attempt.examKind) ? attempt.examKind : 'custom';
+  const safeMode = attempt.mode === 'exam' ? 'exam' : 'practice';
+  const safeMindFilter =
+    attempt.mindFilter === 'doctor' || attempt.mindFilter === 'non-doctor'
+      ? attempt.mindFilter
+      : 'all';
+
+  return compactObject({
+    id,
+    ownerUid: uid,
+    examId: String(attempt.examId || 'exam').trim().slice(0, 128) || 'exam',
+    subjectId: attempt.subjectId ? safeCloudId(attempt.subjectId, 'subject') : undefined,
+    subjectName: attempt.subjectName ? String(attempt.subjectName).slice(0, 160) : undefined,
+    examTitle: String(attempt.examTitle || 'Exam').trim().slice(0, 200) || 'Exam',
+    examKind: safeExamKind,
+    chapter: boundedOptionalInt(attempt.chapter, 1, 50),
+    finalIndex: boundedOptionalInt(attempt.finalIndex, 1, 10),
+    mode: safeMode,
+    mindFilter: safeMindFilter,
+    completedAt: validIso(attempt.completedAt, fallbackNow),
+    durationSeconds: Math.max(0, Math.min(86400, Math.round(Number(attempt.durationSeconds) || 0))),
+    questionIds: safeQuestionIds,
+    answers:
+      attempt.answers && typeof attempt.answers === 'object' && !Array.isArray(attempt.answers)
+        ? attempt.answers
+        : {},
+    flaggedIds: safeFlaggedIds,
+    summary:
+      attempt.summary && typeof attempt.summary === 'object' && !Array.isArray(attempt.summary)
+        ? attempt.summary
+        : {},
+  });
+}
+
+export function selectNewHistoryForUpload(
+  history: ExamAttemptRecord[],
+  knownIds: ReadonlySet<string>,
+): ExamAttemptRecord[] {
+  const seen = new Set<string>();
+  const out: ExamAttemptRecord[] = [];
+  for (const h of history.slice(0, 100)) {
+    const id = safeCloudId(h.id, 'att');
+    if (knownIds.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push(h);
+  }
+  return out;
+}

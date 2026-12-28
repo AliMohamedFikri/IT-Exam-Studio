@@ -1,6 +1,6 @@
 # IT Exam Studio
 
-Multi-subject interactive academic exam workspace organized as a dynamic **Grade → Semester → Subject → Exams** tree, pre-loaded with **Digital Image Processing (`DIP 401`)** at **4th Grade → Semester 1**.
+Multi-subject interactive academic exam workspace organized as a dynamic **Grade → Semester → Subject → Exams** tree, pre-loaded with **Digital Image Processing (`DIP 401`)** and **Network & Wireless (`IT306`)** at **4th Grade → Semester 1**.
 
 ## What Is Included
 
@@ -10,10 +10,10 @@ Multi-subject interactive academic exam workspace organized as a dynamic **Grade
 - **Per-Subject Tabs**: Every subject focuses strictly on **`Exams`** and **`Analysis`** (Study Materials and the monolithic Question Bank tab were removed so questions are managed directly inside each exam).
 
 ### Per-Exam Action Menus & Dedicated Exam Editor
-- Every exam card (custom and built-in DIP) includes a `⋮` menu with:
+- Every exam card (custom and built-in DIP / Network & Wireless) includes a `⋮` menu with:
   - **Edit Exam**: Opens the dedicated Exam Editor for exam metadata (`title`, `subtitle`, `recommendedMinutes`) and *that exam's* questions (reorder, add/edit/remove questions, add existing subject questions, AI Copy Prompt, Smart Paste, and JSON/CSV export).
   - **Share to Pool** (when signed in): Publish an exam (no scores or emails) to the community Global Pool.
-  - **Delete Exam**: In-app confirmation modal with automatic cleanup of orphaned custom questions. Built-in DIP edits and deletions use reversible overrides restorable via **Reset DIP Seed**.
+  - **Delete Exam**: In-app confirmation modal with automatic cleanup of orphaned custom questions. Built-in course edits and deletions use reversible overrides restorable via **Restore Built-in Courses**.
 
 ### AI Copy Prompt Builder & Smart Paste Importer (Client-Side Only)
 - **Zero AI API Calls**: Generates ready-to-paste prompts strictly inside the browser for both **Named Exam Bundles** and **JSON Question Arrays**.
@@ -27,14 +27,18 @@ Multi-subject interactive academic exam workspace organized as a dynamic **Grade
 - **Privacy-First Opt-Out Leaderboard (`/leaderboard`)**: Displays display names, subject names, and exam scores only (never emails or private questions). Includes a **Share my scores on Leaderboard** toggle in **Settings** that immediately deletes public entries when turned off.
 - **Global Pool (`/globalPool`)**: Browse, search, preview sample questions, copy shared subjects/exams as independent editable copies into your chosen Grade/Semester/Subject, and unpublish/delete your own shared items.
 
-### Built-In DIP Exam Bank (4th Grade → Semester 1)
-- **7 Separate Chapter Exams** (Chapters `2, 3, 4, 5, 6, 8, 10`, 60 unique questions each = **420 total unique questions**): `51` MCQ (`85.0%`), `9` T/F (`15.0%`), `30` Doctor-Mind (`50.0%`), `30` Non-Doctor (`50.0%`), `15` per cognitive category.
-- **3 Disjoint 90-Question Final DIP Module Exams** (**270 non-overlapping slots**): `77` MCQ (`85.6%`) / `13` T/F (`14.4%`), `45` Doctor-Mind (`50.0%`) / `45` Non-Doctor (`50.0%`), balanced 12–13 questions/chapter/final.
-- Includes inline SVG scientific diagrams, Practice & Timed Exam modes, 90-question palette navigator, keyboard shortcuts, results diagnostics, Retake Missed flow, and Doctor-Mind vs Non-Doctor analysis.
+### Built-In Exam Banks (4th Grade → Semester 1)
+- **Digital Image Processing (`DIP 401`)**:
+  - **7 Separate Chapter Exams** (Chapters `2, 3, 4, 5, 6, 8, 10`, 60 unique questions each = **420 total unique questions**): `51` MCQ (`85.0%`), `9` T/F (`15.0%`), `30` Doctor-Mind (`50.0%`), `30` Non-Doctor (`50.0%`), `15` per cognitive category.
+  - **3 Disjoint 90-Question Final DIP Module Exams** (**270 non-overlapping slots**): `77` MCQ (`85.6%`) / `13` T/F (`14.4%`), `45` Doctor-Mind (`50.0%`) / `45` Non-Doctor (`50.0%`), balanced 12–13 questions/chapter/final.
+- **Network & Wireless (`IT306`)**:
+  - **4 Chapter Exams** (**225 curated MCQs total**, `100%` 4-choice MCQ with concise study explanations, topic tags, cognitive categories, and exam tips): **Chapter 2: Introduction to Mobile Networks** (`75` Q), **Chapter 3: GSM Architecture & Operations** (`50` Q), **Chapter 4: LTE & 5G Architecture** (`50` Q), and **Chapter 5: IEEE 802.11 WLAN** (`50` Q).
+  - Final module exams are intentionally omitted until Chapter 1 MCQs are added. Existing browser workspaces auto-seed `Network & Wireless` non-destructively on startup.
+- Includes inline SVG scientific diagrams, Practice & Timed Exam modes, question palette navigator, keyboard shortcuts, results diagnostics, Retake Missed flow, and Analysis dashboards.
 
 ### Backup & Recovery
 - Export/import a versioned v2 `.json` snapshot of the entire workspace + attempt history with schema validation and **Merge** vs **Replace** modes (silently migrates v1 backups by stripping legacy `folders`/`notes`/`folderId` fields).
-- Safe **Reset DIP Seed** restores all 420 DIP questions and 10 default exams without touching custom subjects or exams.
+- Safe **Restore Built-in Courses** resets all 420 DIP questions (10 exams) and 225 Network & Wireless MCQs (4 chapter exams) without touching custom subjects or exams.
 
 ## Security Note
 

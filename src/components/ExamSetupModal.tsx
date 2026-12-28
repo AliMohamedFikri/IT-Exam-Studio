@@ -16,8 +16,12 @@ export function ExamSetupModal({ exam, questionMap, onClose, onStart }: ExamSetu
   const [shuffle, setShuffle] = useState<boolean>(false);
 
   const allQs = resolveQuestions(exam.questionIds, questionMap);
+  const hasMixedMindStyles =
+    allQs.some((q) => q.mindStyle === 'doctor') &&
+    allQs.some((q) => q.mindStyle === 'non-doctor');
+  const effectiveMindFilter = hasMixedMindStyles ? mindFilter : 'all';
   const filteredQs =
-    mindFilter === 'all' ? allQs : allQs.filter((q) => q.mindStyle === mindFilter);
+    effectiveMindFilter === 'all' ? allQs : allQs.filter((q) => q.mindStyle === effectiveMindFilter);
   const stats = countQuestionStats(filteredQs);
 
   return (
@@ -99,34 +103,36 @@ export function ExamSetupModal({ exam, questionMap, onClose, onStart }: ExamSetu
             </div>
           </fieldset>
 
-          {/* Question Style Filter */}
-          <fieldset>
-            <legend className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Question Mind Style
-            </legend>
-            <div className="mt-2 grid grid-cols-3 gap-2 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
-              {(
-                [
-                  { id: 'all', label: 'Balanced 50/50' },
-                  { id: 'doctor', label: 'Doctor-Mind' },
-                  { id: 'non-doctor', label: 'Non-Doctor' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setMindFilter(opt.id)}
-                  className={`whitespace-nowrap rounded-lg px-2 py-2 text-xs font-semibold transition-colors ${
-                    mindFilter === opt.id
-                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-950 dark:text-slate-100'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </fieldset>
+          {/* Question Style Filter (only shown when exam has both styles) */}
+          {hasMixedMindStyles && (
+            <fieldset>
+              <legend className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Question Mind Style
+              </legend>
+              <div className="mt-2 grid grid-cols-3 gap-2 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+                {(
+                  [
+                    { id: 'all', label: 'Balanced 50/50' },
+                    { id: 'doctor', label: 'Doctor-Mind' },
+                    { id: 'non-doctor', label: 'Non-Doctor' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setMindFilter(opt.id)}
+                    className={`whitespace-nowrap rounded-lg px-2 py-2 text-xs font-semibold transition-colors ${
+                      mindFilter === opt.id
+                        ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-950 dark:text-slate-100'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          )}
 
           {/* Shuffle Toggle */}
           <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200 px-4 py-3 dark:border-slate-700">
@@ -135,7 +141,9 @@ export function ExamSetupModal({ exam, questionMap, onClose, onStart }: ExamSetu
                 Shuffle question order
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Mixes MCQ, T/F, and cognitive categories evenly throughout.
+                {stats.tf > 0
+                  ? 'Mixes MCQ, T/F, and cognitive categories evenly throughout.'
+                  : 'Mixes question order and cognitive categories evenly throughout.'}
               </p>
             </div>
             <input
@@ -151,10 +159,18 @@ export function ExamSetupModal({ exam, questionMap, onClose, onStart }: ExamSetu
             <span>{stats.total} questions</span>
             <span className="mx-2" aria-hidden="true">·</span>
             <span>{stats.mcq} MCQ ({stats.mcqPercent}%)</span>
-            <span className="mx-2" aria-hidden="true">·</span>
-            <span>{stats.tf} T/F ({stats.tfPercent}%)</span>
-            <span className="mx-2" aria-hidden="true">·</span>
-            <span>{stats.doctor} Doctor / {stats.nonDoctor} Non-Doctor</span>
+            {stats.tf > 0 && (
+              <>
+                <span className="mx-2" aria-hidden="true">·</span>
+                <span>{stats.tf} T/F ({stats.tfPercent}%)</span>
+              </>
+            )}
+            {stats.doctor > 0 && stats.nonDoctor > 0 && (
+              <>
+                <span className="mx-2" aria-hidden="true">·</span>
+                <span>{stats.doctor} Doctor / {stats.nonDoctor} Non-Doctor</span>
+              </>
+            )}
           </div>
         </div>
 
@@ -168,7 +184,7 @@ export function ExamSetupModal({ exam, questionMap, onClose, onStart }: ExamSetu
           </button>
           <button
             type="button"
-            onClick={() => onStart({ mode, mindFilter, shuffle })}
+            onClick={() => onStart({ mode, mindFilter: effectiveMindFilter, shuffle })}
             className="rounded-lg bg-blue-700 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:bg-blue-600 dark:hover:bg-blue-500"
           >
             Start Session

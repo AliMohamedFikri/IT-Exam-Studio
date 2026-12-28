@@ -20,6 +20,18 @@
 
 All 3 Final DIP Module Exams are **completely disjoint** (zero repeated questions across Finals 1, 2, and 3).
 
+## Network & Wireless (`IT306`) Question Bank Matrix (Grade 4 · Semester 1)
+
+| Exam | Total | Format | Recommended Time | Focus Areas |
+| :--- | ---: | :--- | ---: | :--- |
+| Chapter 2: Introduction to Mobile Networks | 75 | 100% MCQ | 60 min | PLMN, MSC Region, LA, Cell, IMSI/IMEI/TMSI/Ki, Classmark, BSS, HLR/VLR/AUC/EIR/OSS |
+| Chapter 3: GSM Architecture & Operations | 50 | 100% MCQ | 45 min | GSM addressing, TMSI vs P-TMSI, SIM PIN/PUK, BSC handovers, Location Updates, OMC-R/S |
+| Chapter 4: LTE & 5G Architecture | 50 | 100% MCQ | 45 min | E-UTRAN, eNodeB (BBU/RRH), gNodeB (CU/DU/RU), EPC (MME/S-GW/P-GW/HSS/PCRF), S1/X2/SGi/Uu |
+| Chapter 5: IEEE 802.11 WLAN | 50 | 100% MCQ | 45 min | 802.11 MAC/PHY, Wi-Fi Alliance, STA/AP/DS/ESS/IBSS, Services, MSDU/MPDU, OFDM/FHSS/DSSS, MIMO |
+| **Bank Total (Unique Questions)** | **225** | **100% MCQ** | — | **No Final Module Exams yet** (deferred until Chapter 1 MCQs are added) |
+
+Every Network & Wireless question includes a concise explanation, topic tag, cognitive category (`knowledge`, `conceptual`, `misunderstanding`, `problem-solving`), and exam tip where helpful. Because the bank is 100% MCQ without a Doctor/Non-Doctor split, `ExamSetupModal` and `SubjectScopedAnalysis` automatically adapt to hide irrelevant `0 T/F` and Doctor/Non-Doctor controls.
+
 ## Cognitive Category Balance (Every Chapter)
 
 - **Knowledge**: 15 questions (105 total)
@@ -34,9 +46,9 @@ All 3 Final DIP Module Exams are **completely disjoint** (zero repeated question
 
 ## Workspace State v2 (Exam-Only Multi-Subject Model)
 
-- **Default Placement**: Built-in Digital Image Processing (`DIP 401`) is pre-seeded at **4th Grade → Semester 1** inside the 4-grade × 2-semester academic tree.
+- **Default Placement**: Both **Digital Image Processing (`DIP 401`)** and **Network & Wireless (`IT306`)** are pre-seeded at **4th Grade → Semester 1** inside the 4-grade × 2-semester academic tree. Existing `localStorage` workspaces auto-seed `IT306` once non-destructively via `ensureNetworkWirelessSeed()` (`it-exam-studio:seed:nw-v1`).
 - **Normalized Schema (`schemaVersion: 2`)**: `grades`, `semesters`, `subjects`, `customQuestions`, `questionOverrides`, `deletedBuiltInQuestionIds`, `customExams`, `examOverrides`, and `deletedBuiltInExamIds`. Legacy v1 `folders`, `notes`, and `folderId` fields are silently stripped during load and backup import.
-- **Built-In Preservation**: The 420 bundled DIP questions and inline SVG diagrams remain immutable seeds layered with `questionOverrides` and `examOverrides`; **Reset DIP Seed** restores DIP cleanly without touching custom subjects or exams.
+- **Built-In Preservation**: The 420 bundled DIP questions and 225 bundled Network & Wireless questions remain immutable seeds layered with `questionOverrides` and `examOverrides` (no extra Firestore `Subject` fields were added so `firestore.rules` `hasOnly(...)` validation stays strict); **Restore Built-in Courses** (`resetAllBuiltInSeeds`) restores both built-in subjects cleanly without touching custom subjects or exams.
 - **Per-Exam Ownership & Orphan Cleanup**: Deleting a custom exam garbage-collects custom questions no longer referenced by any remaining exam, while detaching a question from one exam leaves shared references intact.
 
 ## AI Copy Prompt & Smart Paste Schemas

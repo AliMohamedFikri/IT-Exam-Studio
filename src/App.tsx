@@ -40,6 +40,7 @@ import {
 } from './utils/storage';
 import {
   DIP_SUBJECT_ID,
+  NW_SUBJECT_ID,
   addGrade,
   addSemester,
   addSubject,
@@ -63,7 +64,7 @@ import {
   moveSubjectOrder,
   renameGrade,
   renameSemester,
-  resetDipSeed,
+  resetAllBuiltInSeeds,
   updateSubject,
   upsertExamWithQuestions,
 } from './utils/workspaceStore';
@@ -136,6 +137,8 @@ export default function App() {
   const [pendingCloudSnapshot, setPendingCloudSnapshot] = useState<CloudWorkspaceSnapshot | null>(null);
   const [pendingDiffReport, setPendingDiffReport] = useState<SyncDiffReport | null>(null);
   const checkedOnLoginRef = useRef<string | null>(null);
+  const syncedHistoryIdsRef = useRef<Set<string>>(new Set());
+  const lastSyncedDigestRef = useRef<string>('');
 
   // Tree CRUD modal states
   const [textModal, setTextModal] = useState<
@@ -199,12 +202,19 @@ export default function App() {
     };
   }, [firebaseUser]);
 
+  const computeAutoSyncDigest = useCallback(
+    (ws: WorkspaceState, hist: ExamAttemptRecord[]) =>
+      JSON.stringify({ ws, histIds: hist.slice(0, 100).map((h) => h.id) }),
+    [],
+  );
+
   const checkCloudSync = useCallback(
     async (user: User, localWs: WorkspaceState, localHist: ExamAttemptRecord[]) => {
       setIsSyncing(true);
       setSyncNotice(null);
       try {
         const snapshot = await pullCloudWorkspace(user.uid);
+        syncedHistoryIdsRef.current = new Set(snapshot.history.map((h) => h.id));
         if (snapshot.profile) {
           setProfile(snapshot.profile);
         } else {
@@ -245,6 +255,7 @@ export default function App() {
           setPendingDiffReport(diff);
         } else {
           const syncedAt = new Date().toISOString();
+          lastSyncedDigestRef.current = computeAutoSyncDigest(localWs, localHist);
           setSyncMeta({ lastSyncedAt: syncedAt, lastSyncedUid: user.uid });
           const msg = 'Already up to date with Cloud Firestore.';
           setSyncNotice({ tone: 'info', message: msg });
@@ -262,7 +273,7 @@ export default function App() {
         setIsSyncing(false);
       }
     },
-    [],
+    [computeAutoSyncDigest],
   );
 
   // Firebase Auth listener
@@ -271,6 +282,8 @@ export default function App() {
       setFirebaseUser(null);
       setProfile(null);
       checkedOnLoginRef.current = null;
+      syncedHistoryIdsRef.current = new Set();
+      lastSyncedDigestRef.current = '';
       return;
     }
     const unsub = onAuthStateChanged(auth, (user) => {
@@ -278,10 +291,14 @@ export default function App() {
       if (!user) {
         setProfile(null);
         checkedOnLoginRef.current = null;
+        syncedHistoryIdsRef.current = new Set();
+        lastSyncedDigestRef.current = '';
         return;
       }
       if (checkedOnLoginRef.current !== user.uid) {
         checkedOnLoginRef.current = user.uid;
+        syncedHistoryIdsRef.current = new Set();
+        lastSyncedDigestRef.current = '';
         void checkCloudSync(user, loadWorkspace(), loadAttemptHistory());
       }
     });
@@ -292,6 +309,9 @@ export default function App() {
   useEffect(() => {
     if (!firebaseUser || !profile || pendingDiffReport || isSyncing) return;
     if (syncMeta.lastSyncedUid !== firebaseUser.uid) return;
+    const currentDigest = computeAutoSyncDigest(workspace, history);
+    if (currentDigest === lastSyncedDigestRef.current) return;
+
     const timer = window.setTimeout(() => {
       void pushCloudWorkspace(
         firebaseUser.uid,
@@ -302,14 +322,35 @@ export default function App() {
         },
         workspace,
         history,
-      ).then((ts) => {
-        setSyncMeta({ lastSyncedAt: ts, lastSyncedUid: firebaseUser.uid });
-      }).catch(() => {
-        // Silent background retry via Settings -> Sync
-      });
+        undefined,
+        syncedHistoryIdsRef.current,
+      )
+        .then((ts) => {
+          lastSyncedDigestRef.current = currentDigest;
+          for (const h of history.slice(0, 100)) {
+            syncedHistoryIdsRef.current.add(h.id);
+          }
+          setSyncMeta({ lastSyncedAt: ts, lastSyncedUid: firebaseUser.uid });
+        })
+        .catch((error) => {
+          setSyncNotice({
+            tone: 'error',
+            message: formatSyncError(error),
+            showDiagnosticsLink: true,
+          });
+        });
     }, 2500);
     return () => window.clearTimeout(timer);
-  }, [workspace, firebaseUser, profile, pendingDiffReport, isSyncing, history, syncMeta.lastSyncedUid]);
+  }, [
+    workspace,
+    firebaseUser,
+    profile,
+    pendingDiffReport,
+    isSyncing,
+    history,
+    syncMeta.lastSyncedUid,
+    computeAutoSyncDigest,
+  ]);
 
   // Optional ?autostart=1 deep-link straight into DIP Chapter 2 Practice Mode
   useEffect(() => {
@@ -430,7 +471,13 @@ export default function App() {
           resolved.workspace,
           resolved.history,
           pendingCloudSnapshot,
+          syncedHistoryIdsRef.current,
         );
+
+        for (const h of resolved.history.slice(0, 100)) {
+          syncedHistoryIdsRef.current.add(h.id);
+        }
+        lastSyncedDigestRef.current = computeAutoSyncDigest(resolved.workspace, resolved.history);
 
         if (activeProfile.shareScoresOnLeaderboard && resolved.history.length > 0) {
           await publishUserLeaderboardSummaries(
@@ -462,37 +509,45 @@ export default function App() {
         setIsSyncing(false);
       }
     },
-    [firebaseUser, pendingCloudSnapshot, workspace, history, profile],
+    [firebaseUser, pendingCloudSnapshot, workspace, history, profile, computeAutoSyncDigest],
   );
 
   const handleToggleLeaderboardSharing = useCallback(
     async (nextValue: boolean) => {
       if (!firebaseUser) return;
-      const base: UserProfile = profile ?? {
-        uid: firebaseUser.uid,
-        displayName: firebaseUser.displayName ?? 'Student',
-        photoURL: firebaseUser.photoURL ?? undefined,
-        shareScoresOnLeaderboard: nextValue,
-        updatedAt: new Date().toISOString(),
-      };
-      const updated = await saveUserProfile(firebaseUser.uid, {
-        displayName: base.displayName,
-        photoURL: base.photoURL,
-        shareScoresOnLeaderboard: nextValue,
-        deletedBuiltInExamIds: workspace.deletedBuiltInExamIds,
-        deletedBuiltInQuestionIds: workspace.deletedBuiltInQuestionIds,
-        lastSyncedAt: syncMeta.lastSyncedAt,
-      });
-      setProfile(updated);
-      if (!nextValue) {
-        await removeUserLeaderboardEntries(firebaseUser.uid);
-      } else if (history.length > 0) {
-        await publishUserLeaderboardSummaries(
-          firebaseUser.uid,
-          updated.displayName,
-          updated.photoURL,
-          history,
-        );
+      try {
+        const base: UserProfile = profile ?? {
+          uid: firebaseUser.uid,
+          displayName: firebaseUser.displayName ?? 'Student',
+          photoURL: firebaseUser.photoURL ?? undefined,
+          shareScoresOnLeaderboard: nextValue,
+          updatedAt: new Date().toISOString(),
+        };
+        const updated = await saveUserProfile(firebaseUser.uid, {
+          displayName: base.displayName,
+          photoURL: base.photoURL,
+          shareScoresOnLeaderboard: nextValue,
+          deletedBuiltInExamIds: workspace.deletedBuiltInExamIds,
+          deletedBuiltInQuestionIds: workspace.deletedBuiltInQuestionIds,
+          lastSyncedAt: syncMeta.lastSyncedAt,
+        });
+        setProfile(updated);
+        if (!nextValue) {
+          await removeUserLeaderboardEntries(firebaseUser.uid);
+        } else if (history.length > 0) {
+          await publishUserLeaderboardSummaries(
+            firebaseUser.uid,
+            updated.displayName,
+            updated.photoURL,
+            history,
+          );
+        }
+      } catch (error) {
+        setSyncNotice({
+          tone: 'error',
+          message: formatSyncError(error),
+          showDiagnosticsLink: true,
+        });
       }
     },
     [firebaseUser, profile, workspace, history, syncMeta.lastSyncedAt],
@@ -564,7 +619,10 @@ export default function App() {
       navigateTo('results');
 
       if (firebaseUser) {
-        void recordAttemptInCloud(firebaseUser.uid, record).catch(() => {});
+        syncedHistoryIdsRef.current.add(record.id);
+        void recordAttemptInCloud(firebaseUser.uid, record).catch(() => {
+          syncedHistoryIdsRef.current.delete(record.id);
+        });
         const shareOn = profile?.shareScoresOnLeaderboard ?? true;
         if (shareOn) {
           void publishUserLeaderboardSummaries(
@@ -879,7 +937,7 @@ export default function App() {
                   setView('dashboard');
                 }
               }}
-              onResetDipSeed={() => setWorkspace((ws) => resetDipSeed(ws))}
+              onResetDipSeed={() => setWorkspace((ws) => resetAllBuiltInSeeds(ws))}
             />
           )}
 
@@ -1095,8 +1153,8 @@ export default function App() {
           <ConfirmModal
             title={`Delete "${confirmDelete.subject.name}"?`}
             description={
-              confirmDelete.subject.isBuiltInDip
-                ? 'You can restore the built-in DIP subject and its 10 exams later from Settings.'
+              confirmDelete.subject.isBuiltInDip || confirmDelete.subject.id === NW_SUBJECT_ID
+                ? 'You can restore built-in courses and their default exams later from Settings.'
                 : 'This removes the subject and all exams and questions inside it.'
             }
             details={[
