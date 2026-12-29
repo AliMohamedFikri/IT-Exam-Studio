@@ -101,3 +101,31 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Verify live deployed URL serves compiled bundle
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          if [ -z "$PAGE_URL" ]; then
+            echo "No page_url returned by deploy-pages; skipping live check."
+            exit 0
+          fi
+          for attempt in 1 2 3; do
+            BODY="$(curl -fsSL -H 'Cache-Control: no-cache' "$PAGE_URL" || true)"
+            if echo "$BODY" | grep -q '/src/main\.tsx'; then
+              if [ "$attempt" -eq 3 ]; then
+                echo "::error::Live URL $PAGE_URL is still serving raw /src/main.tsx! Open Settings → Pages → Build and deployment → Source, switch to 'GitHub Actions', and ensure 'pages build and deployment' is no longer running."
+                exit 1
+              fi
+              echo "Attempt $attempt still saw /src/main.tsx (waiting for Pages CDN)..."
+              sleep 5
+              continue
+            fi
+            if echo "$BODY" | grep -q '/assets/'; then
+              echo "Verified live URL serves compiled bundle: $PAGE_URL"
+              exit 0
+            fi
+            echo "Attempt $attempt did not match /assets/ yet; retrying..."
+            sleep 5
+          done
+          echo "::warning::Could not confirm compiled /assets/ on $PAGE_URL after 3 attempts. Check the live site in an Incognito window."

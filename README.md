@@ -22,8 +22,8 @@ GET https://alimohamedfikri.github.io/src/main.tsx net::ERR_ABORTED 404 (Not Fou
 
 GitHub Pages is serving the raw `main` branch instead of the compiled Vite bundle (`dist/`). Fix it once:
 
-- [ ] Open **GitHub → Settings → Pages → Build and deployment → Source** and select **GitHub Actions**.
-- [ ] Go to **Actions → Deploy to GitHub Pages → Run workflow** on `main` (or push a commit to `main`).
+- [ ] Open **GitHub → Settings → Pages → Build and deployment → Source** and select **GitHub Actions** (do **not** leave **Deploy from a branch** enabled — otherwise GitHub's built-in **`pages build and deployment`** workflow overwrites your compiled site with raw `main`).
+- [ ] Go to **Actions → Deploy to GitHub Pages → Run workflow** on `main` (or push a commit to `main`) and verify no **`pages build and deployment`** run starts alongside it.
 - [ ] Wait for the green checkmark, then hard-refresh `https://alimohamedfikri.github.io/IT-Exam-Studio/` (`Ctrl+Shift+R` / `Cmd+Shift+R`).
 
 The workflow (`.github/workflows/deploy-pages.yml`) automatically type-checks, lints `firestore.rules`, runs unit tests, builds with base path `/IT-Exam-Studio/`, verifies `dist/index.html` points to compiled assets, adds `.nojekyll` + `404.html` SPA fallback, and deploys `dist/`.
