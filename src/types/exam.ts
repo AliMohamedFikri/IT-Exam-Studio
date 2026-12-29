@@ -246,12 +246,15 @@ export interface WorkspaceBackupEnvelope {
 
 // ---------- Cloud & Sync ----------
 
+export type UserRole = 'user' | 'admin';
+
 export interface UserProfile {
   uid: string;
   displayName: string;
   photoURL?: string;
   activeSemesterId?: string;
   collegeConfig?: CollegeGradingConfig;
+  role?: UserRole;
   lastSyncedAt?: string;
   updatedAt: string;
 }

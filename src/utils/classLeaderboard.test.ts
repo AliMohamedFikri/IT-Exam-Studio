@@ -176,7 +176,7 @@ test('buildLeaderboardView defaults to Coursework Only mode and hides Final Exam
   assert.equal(cwSingle.rows[2].studentName, 'Sara Ali');
   assert.equal(cwSingle.rows[2].courseworkTotal, 35);
 
-  // CSV export in CW-only mode omits Final and Total Score columns
+  // CSV export in CW-only mode omits Final and Total Score columns and neutralizes formula names
   const csvCw = exportClassScoresToCsv(cwSingle.rows, cwSingle.columns, cwSingle.hasBonusColumn, {
     includeFinal: false,
   });
@@ -184,6 +184,19 @@ test('buildLeaderboardView defaults to Coursework Only mode and hides Final Exam
   assert.match(header, /Coursework Total/);
   assert.doesNotMatch(header, /Final Exam/);
   assert.doesNotMatch(header, /Total Score/);
+
+  const csvFormula = exportClassScoresToCsv(
+    [
+      {
+        ...cwSingle.rows[0],
+        studentName: '=HYPERLINK("http://example.com","click")',
+      },
+    ],
+    cwSingle.columns,
+    false,
+    { includeFinal: false },
+  );
+  assert.match(csvFormula, /"'=HYPERLINK\(""http:\/\/example\.com"",""click""\)"/);
 
   // Multi-subject default (CW only): Ali = 37 + 34 = 71 (#1), Omar = 38 + 29 = 67 (#2), Sara = 35 (#3)
   const cwAll = buildLeaderboardView({

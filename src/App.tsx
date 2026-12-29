@@ -207,7 +207,7 @@ export default function App() {
     };
   }, [firebaseUser]);
 
-  const isAdmin = useMemo(() => isAdminUser(firebaseUser), [firebaseUser]);
+  const isAdmin = useMemo(() => isAdminUser(firebaseUser, profile), [firebaseUser, profile]);
 
   const resetInMemoryWorkspace = useCallback(() => {
     setWorkspace(createInitialWorkspace());

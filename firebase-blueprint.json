@@ -28,6 +28,11 @@
           "type": "object",
           "description": "Global College Grading blueprint (Final Exam, Coursework items, credit hours default, passing %, and 4.0 GPA scale)."
         },
+        "role": {
+          "type": "string",
+          "enum": ["user", "admin"],
+          "description": "Server/console-managed account role. Clients cannot self-assign or modify admin access."
+        },
         "lastSyncedAt": {
           "type": "string",
           "format": "date-time"

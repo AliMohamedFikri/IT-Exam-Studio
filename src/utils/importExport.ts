@@ -137,11 +137,24 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
-function escapeCsvCell(value: string): string {
-  if (/[",\n\r]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
+const PLAIN_NUMBER_PATTERN = /^[+-]?\d+(\.\d+)?$/;
+
+export function escapeCsvCell(value: string): string {
+  let safe = value;
+  const trimmedStart = safe.replace(/^ +/, '');
+  if (
+    safe.length > 0 &&
+    !PLAIN_NUMBER_PATTERN.test(safe.trim()) &&
+    (safe.startsWith('\t') ||
+      safe.startsWith('\r') ||
+      /^[=+\-@]/.test(trimmedStart))
+  ) {
+    safe = `'${safe}`;
   }
-  return value;
+  if (/[",\n\r]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
 }
 
 function normalizeFormat(raw: unknown): QuestionFormat | null {

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   cleanAiPastedInput,
+  escapeCsvCell,
   exportExamBundleToJson,
   exportQuestionsToCsv,
   exportQuestionsToJson,
@@ -125,4 +126,19 @@ test('exportExamBundleToJson, exportQuestionsToCsv, and exportQuestionsToJson ro
   assert.equal(reimportedBundle.bundleMeta?.title, 'DS Quiz');
   assert.equal(reimportedBundle.bundleMeta?.recommendedMinutes, 35);
   assert.equal(reimportedBundle.validRows.length, 2);
+});
+
+test('escapeCsvCell neutralizes spreadsheet formula triggers while preserving plain numbers', () => {
+  assert.equal(escapeCsvCell('=SUM(A1:A5)'), "'=SUM(A1:A5)");
+  assert.equal(escapeCsvCell('+cmd|\' /C calc\'!A0'), "'+cmd|' /C calc'!A0");
+  assert.equal(escapeCsvCell('-1+1'), "'-1+1");
+  assert.equal(escapeCsvCell('@IMPORTDATA("https://example.com")'), `"'@IMPORTDATA(""https://example.com"")"`);
+  assert.equal(escapeCsvCell('  =1+1'), "'  =1+1");
+  assert.equal(escapeCsvCell('\t=1+1'), "'\t=1+1");
+  assert.equal(escapeCsvCell('\r=1+1'), `"\r=1+1"`.replace('\r', "'\r"));
+  assert.equal(escapeCsvCell('89'), '89');
+  assert.equal(escapeCsvCell('17.5'), '17.5');
+  assert.equal(escapeCsvCell('-5'), '-5');
+  assert.equal(escapeCsvCell('Sara Ahmed'), 'Sara Ahmed');
+  assert.equal(escapeCsvCell('Hassan, Omar'), '"Hassan, Omar"');
 });

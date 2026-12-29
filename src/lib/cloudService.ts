@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -49,7 +50,13 @@ export {
 };
 
 type BatchOp =
-  | { kind: 'set'; path: string; ref: ReturnType<typeof doc>; data: Record<string, unknown> }
+  | {
+      kind: 'set';
+      path: string;
+      ref: ReturnType<typeof doc>;
+      data: Record<string, unknown>;
+      merge?: boolean;
+    }
   | { kind: 'delete'; path: string; ref: ReturnType<typeof doc> };
 
 async function commitInChunks(ops: BatchOp[]) {
@@ -58,8 +65,12 @@ async function commitInChunks(ops: BatchOp[]) {
     const chunk = ops.slice(i, i + CHUNK_SIZE);
     const batch = writeBatch(requireDb());
     for (const op of chunk) {
-      if (op.kind === 'set') batch.set(op.ref, op.data);
-      else batch.delete(op.ref);
+      if (op.kind === 'set') {
+        if (op.merge) batch.set(op.ref, op.data, { merge: true });
+        else batch.set(op.ref, op.data);
+      } else {
+        batch.delete(op.ref);
+      }
     }
     await batch.commit();
   }
@@ -96,6 +107,7 @@ export async function fetchUserProfile(uid: string): Promise<UserProfile | null>
         d.collegeConfig && typeof d.collegeConfig === 'object'
           ? normalizeCollegeConfig(d.collegeConfig as Partial<CollegeGradingConfig>)
           : undefined,
+      role: d.role === 'admin' || d.role === 'user' ? d.role : undefined,
       lastSyncedAt: typeof d.lastSyncedAt === 'string' ? d.lastSyncedAt : undefined,
       updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : isoNow(),
     };
@@ -118,7 +130,7 @@ export async function saveUserProfile(
   const updatedAt = isoNow();
   const payload = buildCloudProfilePayload(uid, profile, updatedAt);
   try {
-    await setDoc(doc(requireDb(), 'users', uid), payload);
+    await setDoc(doc(requireDb(), 'users', uid), payload, { merge: true });
     return {
       uid,
       displayName: payload.displayName,
@@ -199,6 +211,7 @@ export async function pullCloudWorkspace(uid: string): Promise<CloudWorkspaceSna
         photoURL: typeof pData.photoURL === 'string' ? pData.photoURL : undefined,
         activeSemesterId: profileActiveSem,
         collegeConfig,
+        role: pData.role === 'admin' || pData.role === 'user' ? pData.role : undefined,
         lastSyncedAt: typeof pData.lastSyncedAt === 'string' ? pData.lastSyncedAt : undefined,
         updatedAt: typeof pData.updatedAt === 'string' ? pData.updatedAt : isoNow(),
       }
@@ -387,6 +400,7 @@ export async function pushCloudWorkspace(
       kind: 'set',
       path: basePath,
       ref: doc(database, 'users', uid),
+      merge: true,
       data: buildCloudProfilePayload(
         uid,
         {
@@ -736,7 +750,11 @@ export async function resetCloudWorkspace(
     now,
   );
   await guardedFirestoreOp(OperationType.WRITE, basePath, () =>
-    setDoc(doc(database, 'users', uid), profilePayload),
+    setDoc(
+      doc(database, 'users', uid),
+      { ...profilePayload, activeSemesterId: deleteField() },
+      { merge: true },
+    ),
   );
 
   return now;

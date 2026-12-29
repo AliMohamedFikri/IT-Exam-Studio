@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ADMIN_EMAIL, isAdminUser } from './adminRole';
+import { isAdminUser } from './adminRole';
 
-test('isAdminUser allows only verified alimohamed1142005@gmail.com (case-insensitive)', () => {
-  assert.equal(isAdminUser({ email: ADMIN_EMAIL, emailVerified: true }), true);
-  assert.equal(isAdminUser({ email: '  ALIMOHAMED1142005@GMAIL.COM ', emailVerified: true }), true);
-  assert.equal(isAdminUser({ email: ADMIN_EMAIL }), true);
-  assert.equal(isAdminUser({ email: ADMIN_EMAIL, emailVerified: false }), false);
-  assert.equal(isAdminUser({ email: 'other@gmail.com', emailVerified: true }), false);
-  assert.equal(isAdminUser({ email: '' }), false);
-  assert.equal(isAdminUser(null), false);
+test('isAdminUser grants admin only when verified user has Firestore role="admin"', () => {
+  assert.equal(isAdminUser({ emailVerified: true }, { role: 'admin' }), true);
+  assert.equal(isAdminUser({}, { role: 'admin' }), true);
+  assert.equal(isAdminUser({ emailVerified: false }, { role: 'admin' }), false);
+  assert.equal(isAdminUser({ emailVerified: true }, { role: 'user' }), false);
+  assert.equal(isAdminUser({ emailVerified: true }, { role: 'ADMIN' }), false);
+  assert.equal(isAdminUser({ emailVerified: true }, { role: null }), false);
+  assert.equal(isAdminUser({ emailVerified: true }, {}), false);
+  assert.equal(isAdminUser({ emailVerified: true }, null), false);
+  assert.equal(isAdminUser(null, { role: 'admin' }), false);
 });

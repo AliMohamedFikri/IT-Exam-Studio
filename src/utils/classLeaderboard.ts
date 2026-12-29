@@ -9,7 +9,7 @@ import {
   computeSubjectGradeStats,
   hasAnySubjectScore,
 } from './gradingEngine';
-import { cleanAiPastedInput, parseCsv } from './importExport';
+import { cleanAiPastedInput, escapeCsvCell, parseCsv } from './importExport';
 import { makeId } from './workspaceStore';
 
 export type LeaderboardSortColumn =
@@ -1077,10 +1077,8 @@ export function exportClassScoresToCsv(
   options?: { includeFinal?: boolean },
 ): string {
   const includeFinal = options?.includeFinal ?? true;
-  const esc = (val: string | number) => {
-    const s = String(val ?? '');
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
+  const esc = (val: string | number) =>
+    typeof val === 'number' ? String(val) : escapeCsvCell(String(val ?? ''));
   const cwColumns = columns.filter((c) => !c.isFinal);
   const finalColumns = includeFinal ? columns.filter((c) => c.isFinal) : [];
   const header = [

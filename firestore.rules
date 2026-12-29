@@ -110,6 +110,7 @@ service cloud.firestore {
           'photoURL',
           'activeSemesterId',
           'collegeConfig',
+          'role',
           'lastSyncedAt',
           'updatedAt'
         ])
@@ -119,6 +120,7 @@ service cloud.firestore {
         && isOptionalString(data, 'photoURL', 500)
         && isOptionalString(data, 'activeSemesterId', 128)
         && (!('collegeConfig' in data) || isValidCollegeConfig(data.collegeConfig))
+        && (!('role' in data) || data.role in ['user', 'admin'])
         && isOptionalString(data, 'lastSyncedAt', 40)
         && isStringInRange(data.updatedAt, 10, 40);
     }
@@ -315,7 +317,8 @@ service cloud.firestore {
     // ---------- Strictly Private User Workspace ----------
     match /users/{uid} {
       allow get: if isValidId(uid) && isOwner(uid);
-      allow create: if isValidId(uid) && isVerified() && isOwner(uid) && isValidProfile(incoming(), uid);
+      allow create: if isValidId(uid) && isVerified() && isOwner(uid) && isValidProfile(incoming(), uid)
+        && (!('role' in incoming()) || incoming().role == 'user');
       allow update: if isValidId(uid) && isVerified() && isOwner(uid) && isValidProfile(incoming(), uid)
         && incoming().uid == existing().uid
         && incoming().diff(existing()).affectedKeys().hasOnly([
