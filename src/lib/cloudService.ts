@@ -185,7 +185,7 @@ export async function pullCloudWorkspace(uid: string): Promise<CloudWorkspaceSna
         getDocs(query(collection(database, 'users', uid, 'exams'), limit(300))),
       ),
       guardedFirestoreOp(OperationType.LIST, `${basePath}/questions`, () =>
-        getDocs(query(collection(database, 'users', uid, 'questions'), limit(1500))),
+        getDocs(query(collection(database, 'users', uid, 'questions'), limit(3000))),
       ),
       guardedFirestoreOp(OperationType.LIST, `${basePath}/history`, () =>
         getDocs(query(collection(database, 'users', uid, 'history'), limit(100))),
@@ -713,7 +713,7 @@ export async function resetCloudWorkspace(
       getDocs(query(collection(database, 'users', uid, 'exams'), limit(500))),
     ),
     guardedFirestoreOp(OperationType.LIST, `${basePath}/questions`, () =>
-      getDocs(query(collection(database, 'users', uid, 'questions'), limit(2000))),
+      getDocs(query(collection(database, 'users', uid, 'questions'), limit(3000))),
     ),
     guardedFirestoreOp(OperationType.LIST, `${basePath}/history`, () =>
       getDocs(query(collection(database, 'users', uid, 'history'), limit(500))),
