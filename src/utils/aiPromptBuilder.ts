@@ -160,3 +160,49 @@ export function buildAiExamPrompt(config: AiPromptConfig): string {
     schemaExample,
   ].join('\n');
 }
+
+/** Single fixed copy-ready sample schema prompt for generating or converting exam JSON bundles. */
+export const SAMPLE_EXAM_SCHEMA_PROMPT = [
+  'Convert the attached exam material into a valid JSON object matching this exact schema.',
+  'Return ONLY raw valid JSON (no intro text, comments, or trailing commas).',
+  '',
+  'Rules:',
+  '- "format": "mcq" (4 distinct options) or "tf" (exact options ["True", "False"]).',
+  '- "category": "knowledge" | "misunderstanding" | "conceptual" | "problem-solving".',
+  '- "mindStyle": "doctor" | "non-doctor".',
+  '- "correctIndex": 0-based integer (0–3 for mcq, 0=True / 1=False for tf).',
+  '- "examTip": optional short note.',
+  '',
+  JSON.stringify(
+    {
+      title: 'Subject Final Practice',
+      subtitle: 'Chapters 1–5',
+      recommendedMinutes: 60,
+      questions: [
+        {
+          topic: 'Core Concept',
+          format: 'mcq',
+          category: 'conceptual',
+          mindStyle: 'doctor',
+          stem: 'Clear, unambiguous multiple-choice question?',
+          options: ['Option A', 'Option B', 'Option C', 'Option D'],
+          correctIndex: 1,
+          explanation: 'Why Option B is correct.',
+          examTip: 'Key trap to watch for.',
+        },
+        {
+          topic: 'Common Trap',
+          format: 'tf',
+          category: 'misunderstanding',
+          mindStyle: 'non-doctor',
+          stem: 'Clear True/False statement testing a misconception.',
+          options: ['True', 'False'],
+          correctIndex: 1,
+          explanation: 'Why the statement is False.',
+        },
+      ],
+    },
+    null,
+    2,
+  ),
+].join('\n');

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -6,6 +6,8 @@ import {
   CheckCircle2,
   Clock,
   Flag,
+  LayoutGrid,
+  X,
   XCircle,
 } from 'lucide-react';
 import { ActiveExamSession, Question } from '../types/exam';
@@ -39,7 +41,10 @@ export function ExamRunner({
 }: ExamRunnerProps) {
   const { t } = useLanguage();
   const [paletteFilter, setPaletteFilter] = useState<PaletteFilter>('all');
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
+  const activeTileDesktopRef = useRef<HTMLButtonElement>(null);
+  const activeTileMobileRef = useRef<HTMLButtonElement>(null);
 
   const questions = resolveQuestions(session.questionIds, questionMap);
   const total = questions.length;
@@ -49,6 +54,27 @@ export function ExamRunner({
   const isFlagged = question ? session.flaggedIds.includes(question.id) : false;
   const answeredCount = questions.filter((q) => session.answers[q.id] !== undefined).length;
   const showInstantFeedback = session.mode === 'practice' && selectedOption !== undefined;
+  const progressPercent = total > 0 ? Math.round((answeredCount / total) * 100) : 0;
+
+  // Always snap back to the top of the question when moving between questions
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [safeIndex]);
+
+  // Keep the active question tile visible inside the desktop sidebar grid
+  useEffect(() => {
+    activeTileDesktopRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [safeIndex, paletteFilter]);
+
+  // Keep the active question tile visible when the mobile palette drawer opens
+  useEffect(() => {
+    if (paletteOpen) {
+      const frame = window.requestAnimationFrame(() => {
+        activeTileMobileRef.current?.scrollIntoView({ block: 'nearest' });
+      });
+      return () => window.cancelAnimationFrame(frame);
+    }
+  }, [paletteOpen, safeIndex, paletteFilter]);
 
   // Timer tick every second
   useEffect(() => {
@@ -103,7 +129,12 @@ export function ExamRunner({
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (confirmSubmit) return;
+      if (e.key === 'Escape') {
+        if (confirmSubmit) setConfirmSubmit(false);
+        else if (paletteOpen) setPaletteOpen(false);
+        return;
+      }
+      if (confirmSubmit || paletteOpen) return;
       const target = e.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
 
@@ -113,7 +144,16 @@ export function ExamRunner({
       else if (k === 'f') handleToggleFlag();
       else if (question) {
         if (question.format === 'mcq') {
-          const map: Record<string, number> = { a: 0, b: 1, c: 2, d: 3, '1': 0, '2': 1, '3': 2, '4': 3 };
+          const map: Record<string, number> = {
+            a: 0,
+            b: 1,
+            c: 2,
+            d: 3,
+            '1': 0,
+            '2': 1,
+            '3': 2,
+            '4': 3,
+          };
           if (k in map) handleSelectOption(map[k]);
         } else {
           if (k === 't' || k === '1') handleSelectOption(0);
@@ -156,357 +196,463 @@ export function ExamRunner({
       return true;
     });
 
-  return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
-      {/* Compact Session Bar */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4 dark:border-slate-800">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-            <button
-              type="button"
-              onClick={onExit}
-              className="font-medium text-blue-700 hover:underline dark:text-blue-400"
-            >
-              {t('saveAndExit')}
-            </button>
-            <span aria-hidden="true">·</span>
-            <span>{session.mode === 'practice' ? t('practiceMode') : t('timedExamMode')}</span>
-            {session.mindFilter !== 'all' && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>{session.mindFilter === 'doctor' ? t('doctorMindOnly') : t('nonDoctorOnly')}</span>
-              </>
-            )}
-          </div>
-          <h1 className="mt-1 truncate text-xl font-bold text-slate-900 dark:text-slate-100">
-            {session.examTitle}
-          </h1>
+  const renderPaletteBody = (isMobileDrawer: boolean) => (
+    <>
+      {/* Progress Bar */}
+      <div className="shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+            {t('questionPalette')}
+          </h2>
+          <span
+            dir="ltr"
+            className="font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400"
+          >
+            {progressPercent}%
+          </span>
         </div>
 
-        <div className="flex items-center gap-4 text-sm tabular-nums">
-          <span dir="ltr" className="inline-flex items-center gap-1.5 font-mono text-slate-700 dark:text-slate-300">
-            <Clock className="h-4 w-4 text-slate-500" aria-hidden="true" />
-            {remainingSeconds !== null ? formatDuration(remainingSeconds) : formatDuration(session.elapsedSeconds)}
-          </span>
-          <span className="text-slate-500 dark:text-slate-400">
-            {formatTranslation(t('answeredCount'), { answered: answeredCount, total })}
-          </span>
-          <button
-            type="button"
-            onClick={() => setConfirmSubmit(true)}
-            className="shrink-0 whitespace-nowrap rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:bg-blue-600 dark:hover:bg-blue-500"
-          >
-            {t('submitExam')}
-          </button>
+        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+          <div
+            className="h-full rounded-full bg-blue-700 transition-[width] dark:bg-blue-500"
+            style={{ width: `${progressPercent}%` }}
+          />
+        </div>
+
+        {/* Filter segmented control */}
+        <div className="mt-3 grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+          {(
+            [
+              { id: 'all', label: formatTranslation(t('allCount'), { count: total }) },
+              {
+                id: 'unanswered',
+                label: formatTranslation(t('leftCount'), { count: total - answeredCount }),
+              },
+              {
+                id: 'flagged',
+                label: formatTranslation(t('flagCount'), { count: session.flaggedIds.length }),
+              },
+            ] as const
+          ).map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setPaletteFilter(f.id)}
+              className={`whitespace-nowrap rounded-md px-1.5 py-1.5 text-[11px] font-semibold tabular-nums transition-colors ${
+                paletteFilter === f.id
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-950 dark:text-slate-100'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Main 2-column exam layout */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Question Stage */}
-        <section
-          aria-label={`Question ${safeIndex + 1} of ${total}`}
-          className="rounded-2xl border border-slate-200 bg-white p-6 lg:col-span-8 dark:border-slate-800 dark:bg-slate-900"
-        >
-          {/* Question metadata line (zero pills!) */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 tabular-nums dark:text-slate-400">
-              <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                {formatTranslation(t('questionOfTotal'), { current: safeIndex + 1, total })}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>
-                {question.chapter !== undefined
-                  ? formatTranslation(t('chShort'), { num: question.chapter })
-                  : question.topic}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>{question.format === 'mcq' ? t('mcqShort') : t('tfShort')}</span>
-              <span aria-hidden="true">·</span>
-              <span>{CATEGORY_LABELS[question.category]}</span>
-              <span aria-hidden="true">·</span>
-              <span
-                className={
-                  question.mindStyle === 'doctor'
-                    ? 'font-semibold text-blue-700 dark:text-blue-400'
-                    : 'font-semibold text-teal-700 dark:text-teal-400'
-                }
-              >
-                {MIND_LABELS[question.mindStyle]}
-              </span>
-            </div>
+      {/* Single Scrollable Question Grid */}
+      <div
+        className={`mt-3 min-h-0 flex-1 overflow-y-auto pb-1 pe-1 ${
+          isMobileDrawer ? 'grid grid-cols-6 gap-2 sm:grid-cols-9' : 'grid grid-cols-6 gap-1.5'
+        }`}
+      >
+        {filteredPalette.map(({ q, idx }) => {
+          const ans = session.answers[q.id];
+          const isCurr = idx === safeIndex;
+          const isFl = session.flaggedIds.includes(q.id);
+          const isPracRight =
+            session.mode === 'practice' && ans !== undefined && ans === q.correctIndex;
+          const isPracWrong =
+            session.mode === 'practice' && ans !== undefined && ans !== q.correctIndex;
 
+          let cls =
+            'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300';
+          if (isCurr) {
+            cls =
+              'border-blue-700 bg-blue-700 text-white dark:border-blue-500 dark:bg-blue-500';
+          } else if (isPracRight) {
+            cls =
+              'border-emerald-600 bg-emerald-50 text-emerald-800 dark:border-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-300';
+          } else if (isPracWrong) {
+            cls =
+              'border-red-600 bg-red-50 text-red-800 dark:border-red-600 dark:bg-red-950/60 dark:text-red-300';
+          } else if (ans !== undefined) {
+            cls =
+              'border-blue-300 bg-blue-50 text-blue-900 dark:border-blue-700 dark:bg-blue-950/60 dark:text-blue-200';
+          }
+
+          return (
             <button
+              key={q.id}
+              ref={isCurr ? (isMobileDrawer ? activeTileMobileRef : activeTileDesktopRef) : undefined}
               type="button"
-              onClick={handleToggleFlag}
-              aria-pressed={isFlagged}
-              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                isFlagged
-                  ? 'border-amber-500 bg-amber-50 text-amber-800 dark:border-amber-600 dark:bg-amber-950/50 dark:text-amber-300'
-                  : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800'
-              }`}
+              onClick={() => {
+                goToIndex(idx);
+                if (isMobileDrawer) setPaletteOpen(false);
+              }}
+              aria-label={`Go to question ${idx + 1}${isFl ? ', flagged' : ''}${ans !== undefined ? ', answered' : ', unanswered'}`}
+              className={`relative flex items-center justify-center rounded-md border font-mono text-xs font-semibold tabular-nums transition-colors ${
+                isMobileDrawer ? 'h-10' : 'h-8'
+              } ${cls}`}
             >
-              <Flag className="h-3.5 w-3.5" aria-hidden="true" />
-              {isFlagged ? t('flaggedQuestion') : t('flagQuestion')}
+              {idx + 1}
+              {isFl && (
+                <span
+                  aria-hidden="true"
+                  className="absolute end-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-amber-500"
+                />
+              )}
             </button>
-          </div>
-
-          <p className="mt-3 text-xs font-medium text-slate-500 dark:text-slate-400">
-            {formatTranslation(t('topicLabel'), { topic: question.topic })}
+          );
+        })}
+        {filteredPalette.length === 0 && (
+          <p className="col-span-full py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+            {t('noQuestionsMatchFilter')}
           </p>
+        )}
+      </div>
 
-          <h2 className="mt-3 font-sans text-lg font-medium leading-relaxed text-slate-900 dark:text-slate-100">
-            {question.stem}
-          </h2>
+      {/* Legend */}
+      <div className="mt-3 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-2.5 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+        <span>{t('legendAnswered')}</span>
+        <span>{t('legendFlagged')}</span>
+        {session.mode === 'practice' && <span>{t('legendGraded')}</span>}
+      </div>
+    </>
+  );
 
-          {question.diagram && <QuestionDiagram diagram={question.diagram} />}
-
-          {/* Answer choices */}
-          <div className="mt-6 space-y-3" role="radiogroup" aria-label="Answer choices">
-            {question.options.map((opt, idx) => {
-              const letter = question.format === 'mcq' ? ['A', 'B', 'C', 'D'][idx] : idx === 0 ? 'T' : 'F';
-              const isSelected = selectedOption === idx;
-              const isCorrectOption = idx === question.correctIndex;
-
-              let rowClass =
-                'border-slate-200 bg-white hover:border-blue-400 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:hover:border-blue-500 dark:hover:bg-slate-800/60';
-              let stateText: string | null = null;
-
-              if (showInstantFeedback) {
-                if (isCorrectOption) {
-                  rowClass =
-                    'border-emerald-600 bg-emerald-50/70 dark:border-emerald-500 dark:bg-emerald-950/40';
-                  stateText = t('correctChoice');
-                } else if (isSelected && !isCorrectOption) {
-                  rowClass =
-                    'border-red-600 bg-red-50/70 dark:border-red-500 dark:bg-red-950/40';
-                  stateText = t('yourChoice');
-                } else {
-                  rowClass = 'border-slate-200 bg-slate-50/60 opacity-75 dark:border-slate-800 dark:bg-slate-950/50';
-                }
-              } else if (isSelected) {
-                rowClass =
-                  'border-blue-700 bg-blue-50/70 dark:border-blue-500 dark:bg-blue-950/40';
-              }
-
-              return (
-                <button
-                  key={`${question.id}-opt-${idx}`}
-                  type="button"
-                  role="radio"
-                  aria-checked={isSelected}
-                  onClick={() => handleSelectOption(idx)}
-                  className={`flex min-h-12 w-full items-start gap-3 rounded-xl border px-4 py-3 text-start transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${rowClass}`}
-                >
-                  <span
-                    className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border font-mono text-xs font-semibold ${
-                      showInstantFeedback && isCorrectOption
-                        ? 'border-emerald-600 bg-emerald-600 text-white'
-                        : showInstantFeedback && isSelected && !isCorrectOption
-                        ? 'border-red-600 bg-red-600 text-white'
-                        : isSelected
-                        ? 'border-blue-700 bg-blue-700 text-white dark:border-blue-500 dark:bg-blue-500'
-                        : 'border-slate-300 text-slate-600 dark:border-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    {letter}
+  return (
+    <div className="flex min-h-[calc(100vh-4rem)] flex-col">
+      {/* Main Content Area */}
+      <div className="mx-auto w-full max-w-6xl flex-1 px-4 pb-6 pt-3 sm:px-6 sm:pt-4 lg:px-8">
+        {/* Compact Session Bar */}
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-slate-200 pb-3 sm:mb-4 dark:border-slate-800">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
+              <button
+                type="button"
+                onClick={onExit}
+                className="font-medium text-blue-700 hover:underline dark:text-blue-400"
+              >
+                {t('saveAndExit')}
+              </button>
+              <span aria-hidden="true">·</span>
+              <span>{session.mode === 'practice' ? t('practiceMode') : t('timedExamMode')}</span>
+              {session.mindFilter !== 'all' && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {session.mindFilter === 'doctor' ? t('doctorMindOnly') : t('nonDoctorOnly')}
                   </span>
-                  <span className="flex-1 text-sm leading-relaxed text-slate-900 dark:text-slate-100">
-                    {opt}
-                  </span>
-                  {stateText && (
-                    <span
-                      className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-semibold ${
-                        isCorrectOption
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : 'text-red-700 dark:text-red-400'
-                      }`}
-                    >
-                      {isCorrectOption ? (
-                        <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                      ) : (
-                        <XCircle className="h-4 w-4" aria-hidden="true" />
-                      )}
-                      {stateText}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Instant Feedback Explanation (Practice mode) */}
-          {showInstantFeedback && (
-            <div
-              role="status"
-              className={`mt-6 rounded-xl border p-4 text-sm ${
-                selectedOption === question.correctIndex
-                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100'
-                  : 'border-red-200 bg-red-50/70 text-red-950 dark:border-red-900 dark:bg-red-950/30 dark:text-red-100'
-              }`}
-            >
-              <p className="flex items-center gap-2 font-semibold">
-                {selectedOption === question.correctIndex ? (
-                  <>
-                    <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
-                    {t('correctAnswerBanner')}
-                  </>
-                ) : (
-                  <>
-                    <AlertCircle className="h-4 w-4 text-red-700 dark:text-red-400" aria-hidden="true" />
-                    {t('incorrectAnswerBanner')}
-                  </>
-                )}
-              </p>
-              <p className="mt-2 leading-relaxed">{question.explanation}</p>
-              {question.examTip && (
-                <p className="mt-2 border-t border-current/15 pt-2 text-xs font-medium">
-                  {t('examTipLabel')}: {question.examTip}
-                </p>
+                </>
               )}
             </div>
-          )}
+            <h1 className="mt-0.5 truncate text-base font-bold text-slate-900 sm:text-lg dark:text-slate-100">
+              {session.examTitle}
+            </h1>
+          </div>
 
-          {/* Previous / Next Controls */}
-          <div className="mt-8 flex items-center justify-between border-t border-slate-100 pt-5 dark:border-slate-800">
+          <div className="flex shrink-0 items-center gap-3 text-xs tabular-nums sm:gap-4 sm:text-sm">
+            <span
+              dir="ltr"
+              className="inline-flex items-center gap-1.5 font-mono text-slate-700 dark:text-slate-300"
+            >
+              <Clock className="h-3.5 w-3.5 text-slate-500 sm:h-4 sm:w-4" aria-hidden="true" />
+              {remainingSeconds !== null
+                ? formatDuration(remainingSeconds)
+                : formatDuration(session.elapsedSeconds)}
+            </span>
+            <span className="hidden text-slate-500 sm:inline dark:text-slate-400">
+              {formatTranslation(t('answeredCount'), { answered: answeredCount, total })}
+            </span>
             <button
               type="button"
-              disabled={safeIndex === 0}
-              onClick={() => goToIndex(safeIndex - 1)}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              onClick={() => setConfirmSubmit(true)}
+              className="shrink-0 whitespace-nowrap rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 sm:px-3.5 sm:py-2 dark:bg-blue-600 dark:hover:bg-blue-500"
             >
-              <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
-              {t('previousQuestion')}
+              {t('submitExam')}
             </button>
+          </div>
+        </div>
 
-            <span className="hidden text-xs text-slate-400 sm:inline">
-              {t('keyboardHints')}
-            </span>
+        {/* Main 2-column exam layout */}
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          {/* Question Stage */}
+          <section
+            aria-label={`Question ${safeIndex + 1} of ${total}`}
+            className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 lg:col-span-8 dark:border-slate-800 dark:bg-slate-900"
+          >
+            {/* Question metadata line (zero pills!) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600 tabular-nums dark:text-slate-400">
+                <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                  {formatTranslation(t('questionOfTotal'), { current: safeIndex + 1, total })}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {question.chapter !== undefined
+                    ? formatTranslation(t('chShort'), { num: question.chapter })
+                    : question.topic}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>{question.format === 'mcq' ? t('mcqShort') : t('tfShort')}</span>
+                <span className="hidden sm:inline" aria-hidden="true">
+                  ·
+                </span>
+                <span className="hidden sm:inline">{CATEGORY_LABELS[question.category]}</span>
+                <span aria-hidden="true">·</span>
+                <span
+                  className={
+                    question.mindStyle === 'doctor'
+                      ? 'font-semibold text-blue-700 dark:text-blue-400'
+                      : 'font-semibold text-teal-700 dark:text-teal-400'
+                  }
+                >
+                  {MIND_LABELS[question.mindStyle]}
+                </span>
+              </div>
 
-            {safeIndex < total - 1 ? (
               <button
                 type="button"
-                onClick={() => goToIndex(safeIndex + 1)}
-                className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:bg-blue-600 dark:hover:bg-blue-500"
-              >
-                {t('nextQuestion')}
-                <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmSubmit(true)}
-                className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
-              >
-                {t('finishAndSubmit')}
-              </button>
-            )}
-          </div>
-        </section>
-
-        {/* Right Sticky Question Navigator Palette */}
-        <aside
-          aria-label={t('questionPalette')}
-          className="h-fit rounded-2xl border border-slate-200 bg-white p-5 lg:sticky lg:top-20 lg:col-span-4 dark:border-slate-800 dark:bg-slate-900"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              {t('questionPalette')}
-            </h2>
-            <span dir="ltr" className="font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
-              {Math.round((answeredCount / total) * 100)}%
-            </span>
-          </div>
-
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-            <div
-              className="h-full rounded-full bg-blue-700 transition-[width] dark:bg-blue-500"
-              style={{ width: `${(answeredCount / total) * 100}%` }}
-            />
-          </div>
-
-          {/* Filter segmented control */}
-          <div className="mt-4 grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
-            {(
-              [
-                { id: 'all', label: formatTranslation(t('allCount'), { count: total }) },
-                { id: 'unanswered', label: formatTranslation(t('leftCount'), { count: total - answeredCount }) },
-                { id: 'flagged', label: formatTranslation(t('flagCount'), { count: session.flaggedIds.length }) },
-              ] as const
-            ).map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setPaletteFilter(f.id)}
-                className={`whitespace-nowrap rounded-md px-1.5 py-1.5 text-[11px] font-semibold tabular-nums transition-colors ${
-                  paletteFilter === f.id
-                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-950 dark:text-slate-100'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
+                onClick={handleToggleFlag}
+                aria-pressed={isFlagged}
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                  isFlagged
+                    ? 'border-amber-500 bg-amber-50 text-amber-800 dark:border-amber-600 dark:bg-amber-950/50 dark:text-amber-300'
+                    : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800'
                 }`}
               >
-                {f.label}
+                <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+                {isFlagged ? t('flaggedQuestion') : t('flagQuestion')}
               </button>
-            ))}
-          </div>
+            </div>
 
-          <div className="mt-4 grid max-h-[430px] grid-cols-6 gap-1.5 overflow-y-auto pb-1 pe-1 sm:grid-cols-9 lg:grid-cols-6">
-            {filteredPalette.map(({ q, idx }) => {
-              const ans = session.answers[q.id];
-              const isCurr = idx === safeIndex;
-              const isFl = session.flaggedIds.includes(q.id);
-              const isPracRight =
-                session.mode === 'practice' && ans !== undefined && ans === q.correctIndex;
-              const isPracWrong =
-                session.mode === 'practice' && ans !== undefined && ans !== q.correctIndex;
+            <p className="mt-2.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+              {formatTranslation(t('topicLabel'), { topic: question.topic })}
+            </p>
 
-              let cls =
-                'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300';
-              if (isCurr) {
-                cls =
-                  'border-blue-700 bg-blue-700 text-white dark:border-blue-500 dark:bg-blue-500';
-              } else if (isPracRight) {
-                cls =
-                  'border-emerald-600 bg-emerald-50 text-emerald-800 dark:border-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-300';
-              } else if (isPracWrong) {
-                cls =
-                  'border-red-600 bg-red-50 text-red-800 dark:border-red-600 dark:bg-red-950/60 dark:text-red-300';
-              } else if (ans !== undefined) {
-                cls =
-                  'border-blue-300 bg-blue-50 text-blue-900 dark:border-blue-700 dark:bg-blue-950/60 dark:text-blue-200';
-              }
+            <h2 className="mt-2 font-sans text-base font-medium leading-relaxed text-slate-900 sm:text-[17px] dark:text-slate-100">
+              {question.stem}
+            </h2>
 
-              return (
-                <button
-                  key={q.id}
-                  type="button"
-                  onClick={() => goToIndex(idx)}
-                  aria-label={`Go to question ${idx + 1}${isFl ? ', flagged' : ''}${ans !== undefined ? ', answered' : ', unanswered'}`}
-                  className={`relative flex h-9 items-center justify-center rounded-md border font-mono text-xs font-semibold tabular-nums transition-colors ${cls}`}
-                >
-                  {idx + 1}
-                  {isFl && (
+            {question.diagram && <QuestionDiagram diagram={question.diagram} />}
+
+            {/* Answer choices */}
+            <div className="mt-4 space-y-2.5" role="radiogroup" aria-label="Answer choices">
+              {question.options.map((opt, idx) => {
+                const letter =
+                  question.format === 'mcq' ? ['A', 'B', 'C', 'D'][idx] : idx === 0 ? 'T' : 'F';
+                const isSelected = selectedOption === idx;
+                const isCorrectOption = idx === question.correctIndex;
+
+                let rowClass =
+                  'border-slate-200 bg-white hover:border-blue-400 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:hover:border-blue-500 dark:hover:bg-slate-800/60';
+                let stateText: string | null = null;
+
+                if (showInstantFeedback) {
+                  if (isCorrectOption) {
+                    rowClass =
+                      'border-emerald-600 bg-emerald-50/70 dark:border-emerald-500 dark:bg-emerald-950/40';
+                    stateText = t('correctChoice');
+                  } else if (isSelected && !isCorrectOption) {
+                    rowClass =
+                      'border-red-600 bg-red-50/70 dark:border-red-500 dark:bg-red-950/40';
+                    stateText = t('yourChoice');
+                  } else {
+                    rowClass =
+                      'border-slate-200 bg-slate-50/60 opacity-75 dark:border-slate-800 dark:bg-slate-950/50';
+                  }
+                } else if (isSelected) {
+                  rowClass =
+                    'border-blue-700 bg-blue-50/70 dark:border-blue-500 dark:bg-blue-950/40';
+                }
+
+                return (
+                  <button
+                    key={`${question.id}-opt-${idx}`}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    onClick={() => handleSelectOption(idx)}
+                    className={`flex min-h-11 w-full items-start gap-3 rounded-xl border px-3.5 py-2.5 text-start transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${rowClass}`}
+                  >
                     <span
-                      aria-hidden="true"
-                      className="absolute end-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-amber-500"
-                    />
+                      className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border font-mono text-xs font-semibold ${
+                        showInstantFeedback && isCorrectOption
+                          ? 'border-emerald-600 bg-emerald-600 text-white'
+                          : showInstantFeedback && isSelected && !isCorrectOption
+                            ? 'border-red-600 bg-red-600 text-white'
+                            : isSelected
+                              ? 'border-blue-700 bg-blue-700 text-white dark:border-blue-500 dark:bg-blue-500'
+                              : 'border-slate-300 text-slate-600 dark:border-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {letter}
+                    </span>
+                    <span className="flex-1 text-sm leading-relaxed text-slate-900 dark:text-slate-100">
+                      {opt}
+                    </span>
+                    {stateText && (
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-semibold ${
+                          isCorrectOption
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-red-700 dark:text-red-400'
+                        }`}
+                      >
+                        {isCorrectOption ? (
+                          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                          <XCircle className="h-4 w-4" aria-hidden="true" />
+                        )}
+                        {stateText}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Instant Feedback Explanation (Practice mode) */}
+            {showInstantFeedback && (
+              <div
+                role="status"
+                className={`mt-4 rounded-xl border p-3.5 text-sm ${
+                  selectedOption === question.correctIndex
+                    ? 'border-emerald-200 bg-emerald-50/70 text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-100'
+                    : 'border-red-200 bg-red-50/70 text-red-950 dark:border-red-900 dark:bg-red-950/30 dark:text-red-100'
+                }`}
+              >
+                <p className="flex items-center gap-2 font-semibold">
+                  {selectedOption === question.correctIndex ? (
+                    <>
+                      <CheckCircle2
+                        className="h-4 w-4 text-emerald-700 dark:text-emerald-400"
+                        aria-hidden="true"
+                      />
+                      {t('correctAnswerBanner')}
+                    </>
+                  ) : (
+                    <>
+                      <AlertCircle
+                        className="h-4 w-4 text-red-700 dark:text-red-400"
+                        aria-hidden="true"
+                      />
+                      {t('incorrectAnswerBanner')}
+                    </>
                   )}
-                </button>
-              );
-            })}
-            {filteredPalette.length === 0 && (
-              <p className="col-span-full py-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                {t('noQuestionsMatchFilter')}
-              </p>
+                </p>
+                <p className="mt-1.5 leading-relaxed">{question.explanation}</p>
+                {question.examTip && (
+                  <p className="mt-2 border-t border-current/15 pt-2 text-xs font-medium">
+                    {t('examTipLabel')}: {question.examTip}
+                  </p>
+                )}
+              </div>
             )}
+          </section>
+
+          {/* Desktop Compact Sticky Question Navigator Palette */}
+          <aside
+            aria-label={t('questionPalette')}
+            className="hidden rounded-2xl border border-slate-200 bg-white p-4 lg:sticky lg:top-20 lg:col-span-4 lg:flex lg:max-h-[calc(100vh-10.5rem)] lg:flex-col dark:border-slate-800 dark:bg-slate-900"
+          >
+            {renderPaletteBody(false)}
+          </aside>
+        </div>
+      </div>
+
+      {/* Pinned Bottom Navigation Bar (Mobile & Desktop) */}
+      <nav
+        aria-label={t('questionPalette')}
+        className="sticky bottom-0 z-20 shrink-0 border-t border-slate-200 bg-white/95 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-950/95"
+      >
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:px-6 lg:px-8">
+          <button
+            type="button"
+            disabled={safeIndex === 0}
+            onClick={() => goToIndex(safeIndex - 1)}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 sm:px-4 sm:text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
+            <span className="sm:hidden">{t('prevShort')}</span>
+            <span className="hidden sm:inline">{t('previousQuestion')}</span>
+          </button>
+
+          {/* Mobile Palette Drawer Trigger */}
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            aria-label={t('openQuestionPalette')}
+            aria-expanded={paletteOpen}
+            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs font-semibold text-slate-800 tabular-nums transition-colors hover:border-blue-400 hover:bg-blue-50/50 lg:hidden dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-blue-500"
+          >
+            <LayoutGrid className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
+            <span dir="ltr">
+              {safeIndex + 1}/{total}
+            </span>
+          </button>
+
+          {/* Desktop Center Position & Keyboard Hints */}
+          <div className="hidden items-center gap-3 text-xs text-slate-500 tabular-nums lg:flex dark:text-slate-400">
+            <span dir="ltr" className="font-mono font-semibold text-slate-700 dark:text-slate-200">
+              {safeIndex + 1} / {total}
+            </span>
+            <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+              ·
+            </span>
+            <span>{t('keyboardHints')}</span>
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-100 pt-3 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
-            <span>{t('legendAnswered')}</span>
-            <span>{t('legendFlagged')}</span>
-            {session.mode === 'practice' && <span>{t('legendGraded')}</span>}
+          {safeIndex < total - 1 ? (
+            <button
+              type="button"
+              onClick={() => goToIndex(safeIndex + 1)}
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 sm:px-4 sm:text-sm dark:bg-blue-600 dark:hover:bg-blue-500"
+            >
+              <span className="sm:hidden">{t('nextShort')}</span>
+              <span className="hidden sm:inline">{t('nextQuestion')}</span>
+              <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmSubmit(true)}
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-800 sm:px-4 sm:text-sm dark:bg-emerald-600 dark:hover:bg-emerald-500"
+            >
+              {t('finishAndSubmit')}
+            </button>
+          )}
+        </div>
+      </nav>
+
+      {/* Mobile Slide-Up Question Palette Drawer */}
+      {paletteOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/55 backdrop-blur-[2px] lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('questionPalette')}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPaletteOpen(false);
+          }}
+        >
+          <div className="relative flex max-h-[78vh] w-full flex-col rounded-t-2xl border-t border-slate-200 bg-white px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-2 flex shrink-0 items-center justify-between gap-3">
+              <div className="mx-auto h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-700" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(false)}
+                aria-label={t('closeQuestionPalette')}
+                className="absolute end-3 top-2.5 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col pt-1">{renderPaletteBody(true)}</div>
           </div>
-        </aside>
-      </div>
+        </div>
+      )}
 
       {/* Submit Confirmation Modal */}
       {confirmSubmit && (

@@ -1116,3 +1116,25 @@ export function exportClassScoresToCsv(
   }
   return lines.join('\n');
 }
+
+/** Single fixed copy-ready sample CSV schema prompt for converting grade sheets. */
+export const SAMPLE_CLASS_SHEET_SCHEMA_PROMPT = [
+  'Extract all student scores from the attached grade sheet (PDF, image, Excel, or text) and convert them into clean CSV format.',
+  'Return ONLY the raw CSV text inside a single code block — no explanations, notes, or markdown tables.',
+  '',
+  'Exact header columns (in order):',
+  'Student Name,Student ID,Subject,Midterm Exam,Oral Exam,Practical,Bonus,Coursework Total',
+  '',
+  'Rules:',
+  '- First line must be the exact header row above.',
+  '- Keep numeric fields strictly numeric (no units, no "/20", no "ABS" or "N/A" — leave blank if absent, or 0 for no bonus).',
+  '- Preserve exact decimals (e.g., 17.5).',
+  '- Wrap any name containing a comma in double quotes.',
+  '- Include every single student row with no omissions.',
+  '',
+  'Example output:',
+  'Student Name,Student ID,Subject,Midterm Exam,Oral Exam,Practical,Bonus,Coursework Total',
+  'Sara Ahmed,2026014,Network & Wireless,18,8.5,14,0,40.5',
+  'Omar Hassan,2026029,Network & Wireless,16.5,9,13.5,1,40',
+].join('\n');
+
